@@ -37,6 +37,7 @@ describe("capability catalog", () => {
     assert.ok(!bare.some((r) => r.skill === "canvas.generate"));
     const gated = buildCapabilityIndex({
       imageGemini: true,
+      chatClaude: true,
       sfxElevenlabs: true,
     });
     assert.ok(gated.some((r) => r.skill === "image.generate"));

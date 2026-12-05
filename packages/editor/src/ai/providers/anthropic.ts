@@ -73,6 +73,8 @@ export type StreamMessageOpts = {
   system: string;
   messages: AnthropicChatMessage[];
   tools?: AnthropicTool[];
+  /** Default 4096; raise for long canvas remix bodies. */
+  maxTokens?: number;
   signal?: AbortSignal;
   onDelta?: (text: string) => void;
 };
@@ -100,7 +102,7 @@ export async function streamMessage(
 function buildRequestBody(opts: StreamMessageOpts) {
   const body: Record<string, unknown> = {
     model: opts.model,
-    max_tokens: 4096,
+    max_tokens: opts.maxTokens ?? 4096,
     stream: true,
     system: opts.system,
     messages: opts.messages,
@@ -187,6 +189,7 @@ async function streamViaBridge(
         system: opts.system,
         messages: opts.messages,
         tools: opts.tools,
+        maxTokens: opts.maxTokens,
       })
       .catch((err) => {
         finish(err instanceof Error ? err : new Error(String(err)));
@@ -326,7 +329,9 @@ export async function consumeAnthropicSse(
         input = parsed as Record<string, unknown>;
       }
     } catch {
-      input = {};
+      input = {
+        __indiecut_tool_input_error: "truncated_or_invalid_json",
+      };
     }
     const tu = { id: b.id, name: b.name, input };
     toolUses.push(tu);

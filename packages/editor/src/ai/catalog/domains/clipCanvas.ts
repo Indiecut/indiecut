@@ -12,6 +12,10 @@ Procedural Canvas2D overlay clip (kind=canvas).
 - timeline_edit insertCanvas with presetId: tactical_hud | kinetic_lower_third | spectrum_halo | vhs_camcorder
 - OR skill_run canvas.generate { prompt } / canvas.remix { clipId, prompt }
 
+## Read before edit
+- \`inspect\` kind=clip|selection returns full \`canvas.code\` (skim only has codeLength).
+- For surgical edits: inspect → edit the body → document_patch path \`canvas.code\`.
+
 ## Patch paths
 - \`canvas.params.text|color|speed|intensity|scale\`
 - \`canvas.code\` — full function body for (ctx,w,h,t,dur,p,utils)
@@ -48,7 +52,8 @@ registerCapability({
   recipeRef: "clip-canvas.md",
   constraints: [
     "Paths: canvas.params.*, canvas.code, canvas.name, canvas.category",
-    "Prefer skill_run for generating new overlays",
+    "inspect(kind=clip|selection) includes canvas.code for surgical edits; skim does not",
+    "Prefer skill_run for generating new overlays; use document_patch canvas.code for small edits",
   ],
   examples: [
     {

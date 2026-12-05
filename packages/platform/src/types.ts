@@ -193,6 +193,8 @@ export interface IndieCutAiBridge {
       description: string;
       input_schema: Record<string, unknown>;
     }>;
+    /** Override Anthropic max_tokens (default 4096). */
+    maxTokens?: number;
   }) => Promise<void>;
   abortAnthropic: (streamId: string) => Promise<void>;
   /** Lightweight API-key check (desktop; avoids CORS). */

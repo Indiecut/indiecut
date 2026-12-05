@@ -82,7 +82,7 @@ export function ChatPanel() {
 
   const [keyReady, setKeyReady] = useState(() => hasAnthropicKey());
   const [imageSkill, setImageSkill] = useState(() => hasGeminiKey());
-  const [canvasSkill, setCanvasSkill] = useState(() => hasGeminiKey());
+  const [canvasSkill, setCanvasSkill] = useState(() => hasAnthropicKey());
   const [voiceSkill, setVoiceSkill] = useState(() => hasElevenLabsVoice());
   const [sfxSkill, setSfxSkill] = useState(() => hasElevenLabsSfx());
   const [copyMenu, setCopyMenu] = useState<ChatCopyMenuState | null>(null);
@@ -95,14 +95,14 @@ export function ChatPanel() {
   useEffect(() => {
     setKeyReady(hasAnthropicKey());
     setImageSkill(hasGeminiKey());
-    setCanvasSkill(hasGeminiKey());
+    setCanvasSkill(hasAnthropicKey());
     setVoiceSkill(hasElevenLabsVoice());
     setSfxSkill(hasElevenLabsSfx());
     setModelId(getChatModelId());
     return subscribeAiSecrets(() => {
       setKeyReady(hasAnthropicKey());
       setImageSkill(hasGeminiKey());
-      setCanvasSkill(hasGeminiKey());
+      setCanvasSkill(hasAnthropicKey());
       setVoiceSkill(hasElevenLabsVoice());
       setSfxSkill(hasElevenLabsSfx());
       setModelId(getChatModelId());
@@ -195,8 +195,8 @@ export function ChatPanel() {
               }
               title={
                 canvasSkill
-                  ? "Gemini canvas overlay generate / remix available"
-                  : "Add Gemini API key in Settings → AI"
+                  ? "Claude canvas overlay generate / remix available"
+                  : "Add Anthropic API key in Settings → AI"
               }
             >
               Canvas

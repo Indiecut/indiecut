@@ -251,9 +251,8 @@ const TIMELINE_EDIT_SCHEMA = {
     index: { type: "number" },
     transform: { type: "object" },
   },
-  // `action` is required for a single op; with `ops[]` it is not. Validated in
-  // executeTimelineEdit (unknown/missing action -> unknown_action).
-  anyOf: [{ required: ["action"] }, { required: ["ops"] }],
+  // Anthropic rejects top-level anyOf/oneOf/allOf on tool input_schema.
+  // Require action|ops in executeTimelineEdit instead (unknown/missing → error).
   additionalProperties: true,
 };
 

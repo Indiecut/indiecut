@@ -17,7 +17,7 @@ CRITICAL WORKFLOW — follow this every time; do not guess APIs:
      Prefer ops: [...] batch with collision: none|ripple|spill (default spill) and snap: true only when you want magnet snap.
      insertMedia supports audio/video/image + loopCount for ambience beds.
      insertCanvas places a procedural overlay via presetId (tactical_hud|kinetic_lower_third|spectrum_halo|vhs_camcorder) or validated code.
-   - skill_run — gated generation (image/voice/sfx/captions/canvas.generate/canvas.remix) when keys are configured in-app
+   - skill_run — gated generation when keys are configured in-app: image.* (Gemini), voice/sfx (ElevenLabs), captions.auto, canvas.generate/remix (Anthropic/Claude — same key as chat)
 5. Verify visually / aurally:
    - capture_frame — active-canvas JPEG at atMs (no letterbox bars; captions render)
    - capture_storyboard — contact sheet over [startMs, endMs]

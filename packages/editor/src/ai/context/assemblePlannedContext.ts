@@ -6,6 +6,7 @@ import {
 } from "../catalog";
 import type { ChatMessage } from "../persistence/chatTranscript";
 import {
+  hasAnthropicKey,
   hasElevenLabsSfx,
   hasElevenLabsVoice,
   hasGeminiKey,
@@ -155,6 +156,7 @@ export function assemblePlannedContext(
   if (sliceSet.has("skills")) {
     const catalogOpts = {
       imageGemini: hasGeminiKey(),
+      chatClaude: hasAnthropicKey(),
       voiceElevenlabs: hasElevenLabsVoice(),
       sfxElevenlabs: hasElevenLabsSfx(),
     };

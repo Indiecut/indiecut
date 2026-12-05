@@ -1,6 +1,7 @@
 import { runAutoCaptionJob } from "../captions/runAutoCaptionJob";
 import type { SpeechLanguage } from "../captions/types";
 import {
+  hasAnthropicKey,
   hasElevenLabsSfx,
   hasElevenLabsVoice,
   hasGeminiKey,
@@ -98,24 +99,24 @@ export async function executeSkillRun(
   }
 
   if (skill === "canvas.generate") {
-    if (!hasGeminiKey()) {
+    if (!hasAnthropicKey()) {
       return {
         ok: false,
         summary:
-          "Gemini is not configured — add a Gemini API key in Settings → AI",
-        data: { error: "gemini_not_configured" },
+          "Anthropic is not configured — add an Anthropic API key in Settings → AI",
+        data: { error: "anthropic_not_configured" },
       };
     }
     return executeCanvasGenerate(skillInput, batch, signal);
   }
 
   if (skill === "canvas.remix") {
-    if (!hasGeminiKey()) {
+    if (!hasAnthropicKey()) {
       return {
         ok: false,
         summary:
-          "Gemini is not configured — add a Gemini API key in Settings → AI",
-        data: { error: "gemini_not_configured" },
+          "Anthropic is not configured — add an Anthropic API key in Settings → AI",
+        data: { error: "anthropic_not_configured" },
       };
     }
     return executeCanvasRemix(skillInput, batch, signal);

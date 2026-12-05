@@ -62,6 +62,8 @@ export type CapabilityDefinition = {
 
 export type CatalogBuildOpts = {
   imageGemini?: boolean;
+  /** Claude / Anthropic key — canvas generate/remix + chat. */
+  chatClaude?: boolean;
   voiceElevenlabs?: boolean;
   /** Sound effects — ElevenLabs API key only (no Voice ID). */
   sfxElevenlabs?: boolean;

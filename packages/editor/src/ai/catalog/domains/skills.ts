@@ -127,7 +127,7 @@ registerCapability({
   domain: "skill.canvas",
   title: "Generate canvas overlay",
   summary:
-    "Gemini synthesizes a deterministic Canvas2D overlay program and places it on a canvas track",
+    "Claude synthesizes a deterministic Canvas2D overlay program and places it on a canvas track",
   verbs: ["skill"],
   targets: ["timeline"],
   risk: "skill",
@@ -141,7 +141,7 @@ registerCapability({
   }),
   constraints: [
     "Use for HUDs, lower-thirds, kinetic graphics, glitch/VFX overlays — not full scene stills (use image.generate).",
-    "Requires Gemini API key in Settings → AI.",
+    "Requires Anthropic API key in Settings → AI (same key as chat).",
     "After place, tune via document_patch canvas.params.* or remix with canvas.remix.",
   ],
   examples: [
@@ -157,7 +157,7 @@ registerCapability({
   id: "skill.canvas.remix",
   domain: "skill.canvas",
   title: "Remix canvas overlay",
-  summary: "Gemini rewrites an existing canvas clip's code from a prompt",
+  summary: "Claude rewrites an existing canvas clip's code from a prompt",
   verbs: ["skill"],
   targets: ["clip"],
   risk: "skill",
@@ -167,5 +167,8 @@ registerCapability({
     prompt: z.string(),
     clipId: z.string(),
   }),
-  constraints: ["clipId must be an existing kind=canvas clip"],
+  constraints: [
+    "clipId must be an existing kind=canvas clip",
+    "Requires Anthropic API key in Settings → AI (same key as chat).",
+  ],
 });

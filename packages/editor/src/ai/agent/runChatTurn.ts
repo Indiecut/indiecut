@@ -54,6 +54,7 @@ import {
 } from "../tools/confirmGate";
 import { writeActionThumb } from "../tools/actionThumbs";
 import {
+  hasAnthropicKey,
   hasElevenLabsSfx,
   hasElevenLabsVoice,
   hasGeminiKey,
@@ -250,8 +251,22 @@ function toolResultBlock(
   return {
     type: "tool_result",
     tool_use_id: toolUseId,
-    content: JSON.stringify(result.data),
+    content: JSON.stringify({
+      ok: result.ok,
+      summary: result.summary,
+      data: result.data,
+    }),
     is_error: !result.ok,
+  };
+}
+
+const TOOL_INPUT_TRUNCATED = "truncated_or_invalid_json";
+
+function truncatedToolInputResult(name: string): ToolResult {
+  return {
+    ok: false,
+    summary: `Tool input for ${name} was truncated (output token limit). Prefer skill_run canvas.remix for large canvas.code changes, or retry with a smaller patch.`,
+    data: { error: "tool_input_truncated", tool: name },
   };
 }
 
@@ -466,6 +481,13 @@ async function executeToolBatch(
 
   for (const tu of toolUses) {
     if (signal?.aborted) break;
+    if (tu.input?.__indiecut_tool_input_error === TOOL_INPUT_TRUNCATED) {
+      results.push({
+        toolUseId: tu.id,
+        result: truncatedToolInputResult(tu.name),
+      });
+      continue;
+    }
     const tool = findTool(tu.name);
     if (!tool) {
       results.push({
@@ -752,7 +774,12 @@ export async function runChatTurn(
   const imageGemini = hasGeminiKey();
   const voiceElevenlabs = hasElevenLabsVoice();
   const sfxElevenlabs = hasElevenLabsSfx();
-  const catalogOpts = { imageGemini, voiceElevenlabs, sfxElevenlabs };
+  const catalogOpts = {
+    imageGemini,
+    chatClaude: hasAnthropicKey(),
+    voiceElevenlabs,
+    sfxElevenlabs,
+  };
   const system = [
     interactionMode === "ask"
       ? buildAskSystemPrompt()
@@ -871,6 +898,8 @@ export async function runChatTurn(
       system,
       messages,
       tools,
+      // Large canvas.code patches need headroom beyond the 4096 default.
+      maxTokens: 16_384,
       signal: opts.signal,
       onDelta: stream.onDelta,
     });
@@ -953,8 +982,20 @@ export async function runChatTurn(
         sid,
         r.result.ok ? "done" : "error",
         r.result.summary,
+        r.result.ok ? undefined : r.result.summary,
       );
     });
+
+    const failedNotice = formatSilentToolFailures(executed.results);
+    if (
+      failedNotice &&
+      !executed.mutated &&
+      !executed.pendingPlan &&
+      textOut.trim().length < 8
+    ) {
+      opts.onDelta(failedNotice);
+      textOut = failedNotice;
+    }
 
     if (executed.mutated && executed.before && executed.after) {
       if (!turnBefore) turnBefore = executed.before;
@@ -1070,4 +1111,16 @@ export async function runChatTurn(
   }
 
   return { text: textOut, actionCard, pendingPlan };
+}
+
+/** Append failed tool summaries into the visible assistant text when nothing else was said. */
+export function formatSilentToolFailures(
+  results: Array<{ result: ToolResult }>,
+): string | null {
+  const fails = results
+    .filter((r) => !r.result.ok)
+    .map((r) => r.result.summary.trim())
+    .filter(Boolean);
+  if (fails.length === 0) return null;
+  return `Edit failed: ${fails.join("; ")}`;
 }

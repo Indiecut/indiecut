@@ -1,4 +1,9 @@
-import { getAiSecretsCached, hasGeminiKey } from "../secrets/aiSecrets";
+import {
+  getAiSecretsCached,
+  getChatModelId,
+  hasAnthropicKey,
+} from "../secrets/aiSecrets";
+import { streamMessage } from "../providers/anthropic";
 import { placeCanvasOnTracks } from "../../media/addCanvasToTimeline";
 import type { CanvasClipParams, Clip } from "../../project/types";
 import { findClip, getEditorStore } from "../../store/editorStore";
@@ -7,23 +12,33 @@ import { defaultCanvasParams } from "../../canvas/compileCanvasCode";
 import { markBatchDirty, type MutationBatch } from "./mutationBatch";
 import type { ToolResult } from "./types";
 
-const GEMINI_CANVAS_MODEL = "gemini-2.0-flash";
-
+/**
+ * Delimited response avoids embedding large JS inside JSON strings (common remix failure).
+ * <<<META>>>{...json without code...}<<<CODE>>>...raw body...<<<END>>>
+ */
 const SYSTEM_INSTRUCTION = `You are a Motion Graphics Engineer building deterministic HTML5 Canvas 2D video overlays for IndieCut.
-Output a JSON object defining a real-time transparent overlay rendered by a JavaScript function body.
 
-CRITICAL RULES FOR 'code':
-1. 'code' is the BODY ONLY (no function wrapper) of:
-   function(ctx, w, h, t, dur, p, utils) { ... }
+Return EXACTLY this wire format (no markdown fences, no extra commentary):
+<<<META>>>
+{"name":"...","category":"...","description":"...","blendMode":"normal|screen|overlay","defaultColor":"#rrggbb","defaultText":"..."}
+<<<CODE>>>
+<code body only>
+<<<END>>>
+
+META is JSON WITHOUT a "code" field. CODE is the raw JavaScript function BODY only (not JSON-escaped).
+
+CRITICAL RULES FOR CODE:
+1. BODY ONLY of: function(ctx, w, h, t, dur, p, utils) { ... }
 2. NEVER fill the entire canvas with an opaque solid background — underlying video must show through.
 3. Positions/sizes/fonts must be responsive to w and h.
 4. Animations must be deterministic using t, utils.localT, utils.progress, utils.fade.
 5. Respect params: p.text, p.color, p.speed, p.intensity, p.scale.
 6. Available utils: clamp, lerp, easeOutCubic, easeInOutCubic, easeOutBack, rand(seed), noise(x,y), beat(t,bpm), hexToRgba(hex,a), roundRect(ctx,x,y,w,h,r), localT, progress, fade.
 7. Always ctx.save()/ctx.restore(). No Math.random, no fetch, no external URLs, no document/window.
-8. Multiply globalAlpha by utils.fade for clip edge fades.`;
+8. Multiply globalAlpha by utils.fade for clip edge fades.
+9. For remix: apply the user's change; keep unrelated drawing code intact.`;
 
-type GeminiCanvasJson = {
+type CanvasJson = {
   name?: string;
   category?: string;
   description?: string;
@@ -33,65 +48,62 @@ type GeminiCanvasJson = {
   code?: string;
 };
 
-async function callGeminiCanvasJson(args: {
+/** Exported for unit tests. */
+export function parseDelimitedCanvasResponse(raw: string): CanvasJson {
+  const text = raw.trim();
+  const metaMatch = text.match(
+    /<<<META>>>\s*([\s\S]*?)\s*<<<CODE>>>\s*([\s\S]*?)\s*<<<END>>>/i,
+  );
+  if (metaMatch) {
+    const meta = JSON.parse(metaMatch[1]!.trim()) as CanvasJson;
+    const code = metaMatch[2]!.trim();
+    return { ...meta, code };
+  }
+
+  // Fallback: legacy single JSON object (create responses / older prompts).
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = (fenced?.[1] ?? text).trim();
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) {
+    throw new Error("Claude returned no canvas META/CODE payload");
+  }
+  return JSON.parse(body.slice(start, end + 1)) as CanvasJson;
+}
+
+async function callClaudeCanvasJson(args: {
   apiKey: string;
+  model: string;
   userPrompt: string;
   remixCode?: string;
   remixName?: string;
   signal?: AbortSignal;
-}): Promise<GeminiCanvasJson> {
-  const key = args.apiKey.trim();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_CANVAS_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
-
+}): Promise<CanvasJson> {
   let userText = `Create a stunning dynamic video overlay canvas for: "${args.userPrompt}"`;
   if (args.remixCode) {
-    userText = `Remix and upgrade this existing video overlay based on: "${args.userPrompt}"\n\nExisting name: ${args.remixName ?? "overlay"}\nExisting code:\n${args.remixCode}`;
+    userText = `Remix this existing video overlay. User request: "${args.userPrompt}"
+
+Existing name: ${args.remixName ?? "overlay"}
+
+Existing CODE (preserve everything not related to the request):
+${args.remixCode}`;
   }
 
-  const body = {
-    contents: [{ parts: [{ text: userText }] }],
-    systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-    generationConfig: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: "OBJECT",
-        properties: {
-          name: { type: "STRING" },
-          category: { type: "STRING" },
-          description: { type: "STRING" },
-          blendMode: { type: "STRING" },
-          defaultColor: { type: "STRING" },
-          defaultText: { type: "STRING" },
-          code: { type: "STRING" },
-        },
-        required: ["name", "category", "code", "defaultColor", "defaultText"],
-      },
-    },
-  };
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+  const result = await streamMessage({
+    apiKey: args.apiKey,
+    model: args.model,
+    system: SYSTEM_INSTRUCTION,
+    messages: [{ role: "user", content: userText }],
+    maxTokens: 8192,
     signal: args.signal,
   });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Gemini ${res.status}: ${errText.slice(0, 160)}`);
+  if (!result.text.trim()) {
+    throw new Error("Claude returned empty canvas response");
   }
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    error?: { message?: string };
-  };
-  if (data.error?.message) throw new Error(data.error.message);
-  const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!raw) throw new Error("Gemini returned no canvas JSON");
-  return JSON.parse(raw) as GeminiCanvasJson;
+  return parseDelimitedCanvasResponse(result.text);
 }
 
-function mapBlendMode(
-  raw: string | undefined,
-): Clip["blendMode"] {
+function mapBlendMode(raw: string | undefined): Clip["blendMode"] {
   const v = (raw ?? "source-over").toLowerCase();
   if (v === "screen") return "screen";
   if (v === "overlay") return "overlay";
@@ -104,19 +116,20 @@ async function synthesizeCanvasParams(
   remix?: { code: string; name?: string },
   signal?: AbortSignal,
 ): Promise<{ canvas: CanvasClipParams; blendMode: Clip["blendMode"] }> {
-  if (!hasGeminiKey()) {
-    throw new Error("Gemini is not configured");
+  if (!hasAnthropicKey()) {
+    throw new Error("Anthropic is not configured");
   }
-  const apiKey = getAiSecretsCached().geminiKey?.trim() ?? "";
-  const json = await callGeminiCanvasJson({
+  const apiKey = getAiSecretsCached().anthropicKey?.trim() ?? "";
+  const json = await callClaudeCanvasJson({
     apiKey,
+    model: getChatModelId(),
     userPrompt: prompt,
     remixCode: remix?.code,
     remixName: remix?.name,
     signal,
   });
   const code = typeof json.code === "string" ? json.code.trim() : "";
-  if (!code) throw new Error("Gemini returned empty code");
+  if (!code) throw new Error("Claude returned empty code");
 
   const params = defaultCanvasParams({
     text: json.defaultText ?? "OVERLAY",

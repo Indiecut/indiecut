@@ -181,7 +181,6 @@ const PROTOCOL_TOOLS = [
         trackType: { type: "string" },
         index: { type: "number" },
       },
-      anyOf: [{ required: ["action"] }, { required: ["ops"] }],
       additionalProperties: true,
     },
   },

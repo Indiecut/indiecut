@@ -43,14 +43,15 @@ const IMAGE_UNAVAILABLE =
   "Image generation (Gemini) is not configured — if the user asks for generate/edit stills, tell them to add a Gemini API key in Settings → AI.";
 
 const CANVAS_AVAILABLE = [
-  "Canvas overlay skill (Gemini) is available via skill_run with skill canvas.generate / canvas.remix.",
+  "Canvas overlay skill (Claude) is available via skill_run with skill canvas.generate / canvas.remix.",
   "Use for procedural animated overlays: HUD, reticle, lower-third motion, glitch/VHS, spectrum rings, kinetic type — deterministic Canvas2D programs on a canvas track.",
   "Prefer canvas.generate over image.generate when the user wants a live animated overlay (not a still graphic).",
-  "Tune afterward with document_patch canvas.params.* or canvas.remix; known looks can also use timeline_edit insertCanvas with presetId.",
+  "Surgical edits: inspect(kind=clip|selection) returns canvas.code. For small tweaks use document_patch canvas.params.*; for removing/changing drawing logic prefer skill_run canvas.remix (do NOT resend huge canvas.code via document_patch — it truncates).",
+  "Known looks: timeline_edit insertCanvas with presetId.",
 ].join(" ");
 
 const CANVAS_UNAVAILABLE =
-  "Canvas overlays (Gemini) are not configured — if the user asks for HUD/animated overlay layers, tell them to add a Gemini API key in Settings → AI.";
+  "Canvas overlays need Anthropic — if the user asks for HUD/animated overlay layers, tell them to add an Anthropic API key in Settings → AI.";
 
 const VOICE_AVAILABLE =
   "Voice skill (ElevenLabs) is available via skill_run with skill voice.generate.";
@@ -68,7 +69,7 @@ export function buildSystemPrompt(opts: CatalogBuildOpts): string {
   return [
     BASE_SYSTEM_PROMPT,
     opts.imageGemini ? IMAGE_AVAILABLE : IMAGE_UNAVAILABLE,
-    opts.imageGemini ? CANVAS_AVAILABLE : CANVAS_UNAVAILABLE,
+    opts.chatClaude ? CANVAS_AVAILABLE : CANVAS_UNAVAILABLE,
     opts.voiceElevenlabs ? VOICE_AVAILABLE : VOICE_UNAVAILABLE,
     opts.sfxElevenlabs ? SFX_AVAILABLE : SFX_UNAVAILABLE,
     "",

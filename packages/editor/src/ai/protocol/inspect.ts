@@ -84,7 +84,12 @@ const DEFAULT_CUE_LIMIT = 40;
 
 function sanitizeClip(
   clip: Clip,
-  opts?: { cueOffset?: number; cueLimit?: number },
+  opts?: {
+    cueOffset?: number;
+    cueLimit?: number;
+    /** Include full canvas program (clip/selection inspect). Skim keeps length only. */
+    includeCanvasCode?: boolean;
+  },
 ): Record<string, unknown> {
   const keyed = keyedDetails(clip);
   const cueOffset = Math.max(0, opts?.cueOffset ?? 0);
@@ -160,6 +165,7 @@ function sanitizeClip(
           presetId: clip.canvas.presetId,
           params: clip.canvas.params,
           codeLength: clip.canvas.code.length,
+          ...(opts?.includeCanvasCode ? { code: clip.canvas.code } : {}),
           runtimeError: clip.canvas.runtimeError ?? null,
         }
       : undefined,
@@ -226,7 +232,11 @@ export async function executeInspect(
           trackType: found.track.type,
           locked: found.track.locked,
           hidden: found.track.hidden,
-          clip: sanitizeClip(found.clip, { cueOffset, cueLimit }),
+          clip: sanitizeClip(found.clip, {
+            cueOffset,
+            cueLimit,
+            includeCanvasCode: true,
+          }),
         };
       })
       .filter(Boolean);
@@ -263,7 +273,11 @@ export async function executeInspect(
         trackType: found.track.type,
         locked: found.track.locked,
         hidden: found.track.hidden,
-        clip: sanitizeClip(found.clip, { cueOffset, cueLimit }),
+        clip: sanitizeClip(found.clip, {
+          cueOffset,
+          cueLimit,
+          includeCanvasCode: true,
+        }),
       },
     };
   }

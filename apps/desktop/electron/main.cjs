@@ -626,6 +626,12 @@ handle("ai:anthropicStream", async (event, opts) => {
     typeof opts?.system === "string" ? opts.system : "";
   const messages = Array.isArray(opts?.messages) ? opts.messages : [];
   const tools = Array.isArray(opts?.tools) ? opts.tools : undefined;
+  const maxTokens =
+    typeof opts?.maxTokens === "number" &&
+    Number.isFinite(opts.maxTokens) &&
+    opts.maxTokens > 0
+      ? Math.min(64_000, Math.floor(opts.maxTokens))
+      : 4096;
 
   const existing = anthropicStreams.get(streamId);
   if (existing) {
@@ -644,7 +650,7 @@ handle("ai:anthropicStream", async (event, opts) => {
   try {
     const body = {
       model,
-      max_tokens: 4096,
+      max_tokens: maxTokens,
       stream: true,
       system,
       messages,
@@ -757,7 +763,10 @@ handle("ai:anthropicStream", async (event, opts) => {
                   input = parsedInput;
                 }
               } catch {
-                input = {};
+                // Truncated tool JSON (often max_tokens mid-document_patch).
+                input = {
+                  __indiecut_tool_input_error: "truncated_or_invalid_json",
+                };
               }
               send({
                 streamId,
