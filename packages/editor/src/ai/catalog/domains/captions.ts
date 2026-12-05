@@ -1,5 +1,34 @@
 import { z } from "zod";
 import { registerCapability } from "../register";
+import { registerRecipe } from "../buildCatalog";
+
+registerRecipe(
+  "captions-style.md",
+  `# captions.style / caption.* document_patch
+
+Requires an existing caption clip (skill_run captions.auto or UI).
+
+## Paths
+- \`caption.cues\` — replace whole cues array [{ id?, startMs, endMs, text, style? }]
+- \`caption.style\` or \`caption.style.<leaf>\` — shared TextProps look (fontSize, color, strokeWidth, …)
+- \`caption.display\` or \`caption.display.<leaf>\` — karaoke / highlight:
+  - wordHighlight (bool), highlightColor, highlightBackgroundColor, highlightBackgroundAlpha
+  - highlightZoom, highlightEnergyZoom, backgroundColor, backgroundAlpha, displayStyle
+- \`caption.position\` — top | bottom | center
+- \`caption.offsetX\` / \`caption.offsetY\` — layout px from frame center / edge
+- \`caption.wrapWidth\` — 0.2–1 fraction of frame width (max words/line via width + fontSize)
+- \`caption.speed\` — cue timing speed (1 = original)
+
+## Presets (apply fields yourself)
+classic / netflix / yellow-sub style looks live in the UI; invent karaoke with wordHighlight=true + bright highlightColor.
+
+## Safe zone
+Use inspect(kind=project).safeZone insets when placing captions for TikTok 9:16.
+
+## Visual QA
+capture_frame at a cue mid-time — captions render on the active canvas JPEG.
+`,
+);
 
 registerCapability({
   id: "captions.auto",
@@ -26,7 +55,7 @@ registerCapability({
   id: "captions.cues",
   domain: "captions",
   title: "Caption cues",
-  summary: "Patch cue text/timing on a caption clip",
+  summary: "Patch cue text/timing on a caption clip via caption.cues",
   verbs: ["inspect", "patch"],
   targets: ["clip"],
   risk: "review",
@@ -41,4 +70,61 @@ registerCapability({
       }),
     ),
   }),
+});
+
+registerCapability({
+  id: "captions.style",
+  domain: "captions",
+  title: "Caption style & karaoke display",
+  summary:
+    "caption.style / caption.display (wordHighlight, colors, zoom), position, wrapWidth, offsets",
+  verbs: ["inspect", "patch"],
+  targets: ["clip"],
+  risk: "safe",
+  schema: z.object({
+    style: z.record(z.string(), z.unknown()).optional(),
+    display: z
+      .object({
+        displayStyle: z.enum(["full", "line", "word", "reveal"]).optional(),
+        wordHighlight: z.boolean().optional(),
+        backgroundColor: z.string().optional(),
+        backgroundAlpha: z.number().optional(),
+        highlightColor: z.string().optional(),
+        highlightBackgroundColor: z.string().optional(),
+        highlightBackgroundAlpha: z.number().optional(),
+        highlightZoom: z.boolean().optional(),
+        highlightEnergyZoom: z.boolean().optional(),
+      })
+      .optional(),
+    position: z.enum(["top", "bottom", "center"]).optional(),
+    offsetX: z.number().optional(),
+    offsetY: z.number().optional(),
+    wrapWidth: z.number().optional(),
+    speed: z.number().optional(),
+  }),
+  recipeRef: "captions-style.md",
+  constraints: [
+    "Paths: caption.style.*, caption.display.*, caption.position, caption.offsetX/Y, caption.wrapWidth, caption.speed",
+    "Requires an existing caption clip",
+  ],
+  examples: [
+    {
+      op: "set",
+      target: "clip",
+      path: "caption.display.wordHighlight",
+      value: true,
+    },
+    {
+      op: "set",
+      target: "clip",
+      path: "caption.display.highlightColor",
+      value: "#facc15",
+    },
+    {
+      op: "set",
+      target: "clip",
+      path: "caption.wrapWidth",
+      value: 0.86,
+    },
+  ],
 });

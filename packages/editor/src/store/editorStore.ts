@@ -171,6 +171,12 @@ export type EditorState = {
   isPlaying: boolean;
   previewFitMode: PreviewFitMode;
   isScrubbing: boolean;
+  /** True during scrub/move/trim pointer gestures (MCP interrupt idle check). */
+  timelineGestureActive: boolean;
+  /** External MCP agent holds timeline control (refcount > 0). */
+  mcpControlActive: boolean;
+  /** User interrupted MCP control; agent blocked while user is gesturing. */
+  mcpControlInterrupted: boolean;
   timelinePxPerSec: number;
   magnetEnabled: boolean;
   /** Close gaps on main (`video`) track delete/Q/W when on. */
@@ -325,6 +331,10 @@ export type EditorState = {
   setPreviewFitMode: (mode: PreviewFitMode) => void;
   cyclePreviewAspect: () => void;
   setScrubbing: (scrubbing: boolean) => void;
+  setTimelineGestureActive: (active: boolean) => void;
+  setMcpControlActive: (active: boolean) => void;
+  setMcpControlInterrupted: (interrupted: boolean) => void;
+  interruptMcpControl: () => void;
 
   setTimelinePxPerSec: (px: number) => void;
   setMagnetEnabled: (enabled: boolean) => void;
@@ -399,6 +409,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isPlaying: false,
   previewFitMode: "fit",
   isScrubbing: false,
+  timelineGestureActive: false,
+  mcpControlActive: false,
+  mcpControlInterrupted: false,
   timelinePxPerSec: TIMELINE_PX_PER_SEC_DEFAULT,
   magnetEnabled: true,
   mainTrackMagnetEnabled: true,
@@ -1227,6 +1240,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setScrubbing: (scrubbing) => set({ isScrubbing: scrubbing }),
+
+  setTimelineGestureActive: (active) => set({ timelineGestureActive: active }),
+
+  setMcpControlActive: (active) => set({ mcpControlActive: active }),
+
+  setMcpControlInterrupted: (interrupted) =>
+    set({ mcpControlInterrupted: interrupted }),
+
+  interruptMcpControl: () => {
+    const { mcpControlActive, mcpControlInterrupted } = get();
+    if (!mcpControlActive && !mcpControlInterrupted) return;
+    set({ mcpControlInterrupted: true });
+  },
 
   setTimelinePxPerSec: (px) => set({ timelinePxPerSec: clampZoom(px) }),
 

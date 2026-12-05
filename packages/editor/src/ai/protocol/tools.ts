@@ -10,7 +10,26 @@ import { executeInspect } from "./inspect";
 import { executeSkillRun } from "./skillRun";
 import { executeStageCapture } from "./stageCapture";
 import { executeTimelineEdit } from "./timelineEdit";
+import { executeAudioAnalyze } from "../tools/audioAnalyze";
 import type { RegisteredTool, ToolResult } from "../tools/types";
+
+const AUDIO_ANALYZE_SCHEMA = {
+  type: "object",
+  properties: {
+    mode: {
+      type: "string",
+      enum: ["silence", "loudness", "beats", "words"],
+      description:
+        "silence ranges | loudness (approx LUFS/peak) | beats/onsets | word-level STT",
+    },
+    mediaId: { type: "string" },
+    clipId: { type: "string" },
+    startMs: { type: "number" },
+    endMs: { type: "number" },
+  },
+  required: ["mode"],
+  additionalProperties: false,
+};
 
 const LIST_SCHEMA = {
   type: "object",
@@ -47,6 +66,9 @@ const INSPECT_SCHEMA = {
         "skim",
         "track",
         "stickers",
+        "transitions",
+        "filters",
+        "effects",
         "media",
       ],
     },
@@ -54,6 +76,14 @@ const INSPECT_SCHEMA = {
     trackId: { type: "string" },
     centerMs: { type: "number" },
     windowMs: { type: "number" },
+    cueOffset: {
+      type: "number",
+      description: "For caption clips: cue list pagination offset",
+    },
+    cueLimit: {
+      type: "number",
+      description: "For caption clips: max cues to return (default 40)",
+    },
   },
   additionalProperties: false,
 };
@@ -109,9 +139,40 @@ const TIMELINE_EDIT_SCHEMA = {
         "insertText",
         "insertSticker",
         "insertMedia",
+        "insertCanvas",
+        "duplicateClip",
         "addTrack",
         "reorderTrack",
+        "deleteTrack",
       ],
+    },
+    ops: {
+      type: "array",
+      description:
+        "Batch: ordered list of { action, ...fields } applied sequentially in one Undo. If any op fails, the whole batch is rolled back. When ops is present, top-level action is ignored.",
+      items: { type: "object" },
+    },
+    collision: {
+      type: "string",
+      enum: ["spill", "ripple", "none"],
+      description:
+        "move overlap policy (default spill = open a new lane; ripple = push later clips; none = fail with collision_would_spill). Top-level value applies to all ops.",
+    },
+    snap: {
+      type: "boolean",
+      description:
+        "Magnet snapping to clip edges/playhead (default false). Top-level value applies to all ops.",
+    },
+    loopCount: {
+      type: "integer",
+      minimum: 1,
+      description:
+        "insertMedia: place N back-to-back copies (max 64); returns clipIds",
+    },
+    force: {
+      type: "boolean",
+      description:
+        "deleteTrack: also delete the track's clips (otherwise non-empty tracks fail with track_not_empty)",
     },
     clipId: { type: "string" },
     clipIds: { type: "array", items: { type: "string" } },
@@ -147,6 +208,33 @@ const TIMELINE_EDIT_SCHEMA = {
     },
     mediaId: { type: "string" },
     preset: { type: "string" },
+    presetId: {
+      type: "string",
+      description:
+        "insertCanvas: seeded preset id (tactical_hud | kinetic_lower_third | spectrum_halo | vhs_camcorder)",
+    },
+    code: {
+      type: "string",
+      description:
+        "insertCanvas: Canvas2D function body (ctx,w,h,t,dur,p,utils) when not using presetId",
+    },
+    name: {
+      type: "string",
+      description: "insertCanvas: display name when providing code",
+    },
+    category: {
+      type: "string",
+      description: "insertCanvas: category label when providing code",
+    },
+    params: {
+      type: "object",
+      description:
+        "insertCanvas: { text, color, speed, intensity, scale } when providing code",
+    },
+    blendMode: {
+      type: "string",
+      description: "insertCanvas: normal | screen | overlay",
+    },
     fontFamily: { type: "string" },
     fontSize: { type: "number" },
     fontWeight: {},
@@ -163,7 +251,9 @@ const TIMELINE_EDIT_SCHEMA = {
     index: { type: "number" },
     transform: { type: "object" },
   },
-  required: ["action"],
+  // `action` is required for a single op; with `ops[]` it is not. Validated in
+  // executeTimelineEdit (unknown/missing action -> unknown_action).
+  anyOf: [{ required: ["action"] }, { required: ["ops"] }],
   additionalProperties: true,
 };
 
@@ -219,7 +309,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "capabilities_list",
       description:
-        "List IndieCut capabilities (compact index). Filter by query, domain, or skill.",
+        "FIRST STEP for edits after inspect: list editable capabilities (compact index). Filter by query, domain, or skill. Then call capability_describe on an id before patching.",
       input_schema: LIST_SCHEMA,
       mutates: false,
       handler: (input) => {
@@ -249,7 +339,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "capability_describe",
       description:
-        "Full contract for one capability id: JSON Schema, constraints, examples, optional recipe.",
+        "REQUIRED before document_patch/timeline_edit for unfamiliar features: full contract for one capability id (JSON Schema, constraints, examples, recipe). Use an id from capabilities_list.",
       input_schema: DESCRIBE_SCHEMA,
       mutates: false,
       handler: async (input) => {
@@ -279,15 +369,23 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "inspect",
       description:
-        "Read live state: selection, project, skim, track, clip, playhead, stickers, media.",
+        "START HERE: read live editor state (selection, project, skim, track, clip, playhead, stickers, transitions, filters, effects, media). Project includes canvasWidth/Height/safeZone/coordSpace. Clip includes keyframes, audio/adjust/FX, caption cues. Times are milliseconds.",
       input_schema: INSPECT_SCHEMA,
       mutates: false,
       handler: (input) => executeInspect(input),
     },
     {
+      name: "audio_analyze",
+      description:
+        "READ audio for editing: silence ranges, loudness, beat/onset markers, or word-level timestamps (STT). Pass mediaId or clipId. Optional startMs/endMs.",
+      input_schema: AUDIO_ANALYZE_SCHEMA,
+      mutates: false,
+      handler: (input, ctx) => executeAudioAnalyze(input, ctx.signal),
+    },
+    {
       name: "document_patch",
       description:
-        "Apply validated patch ops (set/unset/keyframe.*) on clip, project, session, or track.",
+        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, or track. Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
       input_schema: DOCUMENT_PATCH_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeDocumentPatch(input, ctx.batch),
@@ -295,7 +393,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "timeline_edit",
       description:
-        "Structural timeline ops: move, trim, split, delete, insertText/Sticker/Media, add/reorder tracks.",
+        "Structural timeline ops via action=: move, trim, split, delete, duplicateClip, insertText, insertSticker, insertMedia (audio/video/image, loopCount), insertCanvas (presetId|code), addTrack, reorderTrack, deleteTrack. Pass ops:[{action,...}] (+ collision, snap) to batch several edits in one Undo. Times in ms.",
       input_schema: TIMELINE_EDIT_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeTimelineEdit(input, ctx.batch),
@@ -303,7 +401,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "stage_capture",
       description:
-        "Capture a cheap preview composite or source plate for vision (default ≤640px JPEG). Prefer inspect/context first; omit maxWidth/quality unless sharper detail is required (cap 1024).",
+        "Capture the CURRENT playhead as a cheap JPEG (composite or media plate). Does not seek — for a specific time use capture_frame; for a range use capture_storyboard.",
       input_schema: STAGE_CAPTURE_SCHEMA,
       mutates: false,
       handler: (input, ctx) => executeStageCapture(input, ctx.signal),
@@ -311,7 +409,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "skill_run",
       description:
-        "Run a gated skill: image.generate, image.editFrame, voice.generate, sfx.generate, captions.auto.",
+        "Run a gated generation skill when configured in IndieCut Settings → AI: image.generate, image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, canvas.remix. Check capabilities_list domain/skill first.",
       input_schema: SKILL_RUN_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeSkillRun(input, ctx.batch, ctx.signal),

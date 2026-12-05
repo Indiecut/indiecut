@@ -88,6 +88,48 @@ function onSeekSettled(requestId?: number) {
   }
 }
 
+/** True while a seek is queued or in flight on the preview worker. */
+export function isPreviewSeekBusy(): boolean {
+  return seekInFlight || pendingSeek != null;
+}
+
+/**
+ * Wait until the preview seek queue is idle for `quietMs` (after React has
+ * had a chance to schedule a seek from a playhead write).
+ */
+export function waitForPreviewSettle(opts?: {
+  timeoutMs?: number;
+  quietMs?: number;
+}): Promise<void> {
+  const timeoutMs = opts?.timeoutMs ?? 8_000;
+  const quietMs = opts?.quietMs ?? 80;
+  return new Promise((resolve, reject) => {
+    const start = performance.now();
+    let quietSince: number | null = null;
+
+    const tick = () => {
+      if (performance.now() - start > timeoutMs) {
+        reject(new Error("Preview seek timed out before capture"));
+        return;
+      }
+      if (isPreviewSeekBusy()) {
+        quietSince = null;
+      } else if (quietSince == null) {
+        quietSince = performance.now();
+      } else if (performance.now() - quietSince >= quietMs) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(tick);
+    };
+
+    // Two frames: let Zustand subscribers / useEffect schedule seekPreview.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(tick);
+    });
+  });
+}
+
 function onWorkerMessage(event: MessageEvent<PreviewWorkerResponse>) {
   const msg = event.data;
   if (!msg) return;
@@ -340,6 +382,8 @@ export function capturePreviewComposite(args?: {
   maxWidth?: number;
   quality?: number;
   mimeType?: "image/jpeg" | "image/webp";
+  layoutWidth?: number;
+  layoutHeight?: number;
 }): Promise<{
   width: number;
   height: number;
@@ -373,6 +417,8 @@ export function capturePreviewComposite(args?: {
       maxWidth: args?.maxWidth,
       quality: args?.quality,
       mimeType: args?.mimeType,
+      layoutWidth: args?.layoutWidth,
+      layoutHeight: args?.layoutHeight,
     });
   });
 }

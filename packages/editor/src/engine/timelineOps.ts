@@ -75,7 +75,8 @@ export function isSharedVisualTrack(type: TrackType): boolean {
     type === "video" ||
     type === "overlay" ||
     type === "text" ||
-    type === "sticker"
+    type === "sticker" ||
+    type === "canvas"
   );
 }
 
@@ -85,7 +86,8 @@ export function isSharedVisualClipKind(kind: Clip["kind"]): boolean {
     kind === "video" ||
     kind === "image" ||
     kind === "text" ||
-    kind === "sticker"
+    kind === "sticker" ||
+    kind === "canvas"
   );
 }
 
@@ -102,6 +104,7 @@ export function trackAcceptsClipKind(
   }
   if (clipKind === "text") return trackType === "text";
   if (clipKind === "sticker") return trackType === "sticker";
+  if (clipKind === "canvas") return trackType === "canvas";
   if (clipKind === "caption") return trackType === "caption";
   if (clipKind === "effect") return trackType === "effect";
   if (clipKind === "filter") return trackType === "filter";
@@ -115,6 +118,7 @@ export function creatableTypeForClipKind(
 ): CreatableTrackType {
   if (kind === "text") return "text";
   if (kind === "sticker") return "sticker";
+  if (kind === "canvas") return "canvas";
   if (kind === "caption") return "caption";
   if (kind === "effect") return "effect";
   if (kind === "filter") return "filter";
@@ -209,14 +213,20 @@ function insertTrackByType(tracks: Track[], created: Track): Track[] {
     const idx = textEnd < 0 ? tracks.length : textEnd;
     return [...tracks.slice(0, idx), created, ...tracks.slice(idx)];
   }
-  if (type === "effect") {
+  if (type === "canvas") {
     const after = new Set(["caption", "text", "sticker"]);
     let idx = 0;
     while (idx < tracks.length && after.has(tracks[idx]!.type)) idx++;
     return [...tracks.slice(0, idx), created, ...tracks.slice(idx)];
   }
+  if (type === "effect") {
+    const after = new Set(["caption", "text", "sticker", "canvas"]);
+    let idx = 0;
+    while (idx < tracks.length && after.has(tracks[idx]!.type)) idx++;
+    return [...tracks.slice(0, idx), created, ...tracks.slice(idx)];
+  }
   if (type === "filter") {
-    const after = new Set(["caption", "text", "sticker", "effect"]);
+    const after = new Set(["caption", "text", "sticker", "canvas", "effect"]);
     let idx = 0;
     while (idx < tracks.length && after.has(tracks[idx]!.type)) idx++;
     return [...tracks.slice(0, idx), created, ...tracks.slice(idx)];
@@ -430,7 +440,7 @@ function neighborLimitRight(
  * Push clips on `trackId` that start at/after `fromMs` by `deltaMs`, and shift
  * each moved clip's linked partner by the same amount (keeps freeze A/V sync).
  */
-function ripplePushLaterClips(args: {
+export function ripplePushLaterClips(args: {
   tracks: Track[];
   trackId: string;
   fromMs: number;
@@ -477,6 +487,7 @@ export function appendTrack(
     | "text"
     | "caption"
     | "sticker"
+    | "canvas"
     | "effect"
     | "filter",
 ): Track[] {
@@ -485,6 +496,7 @@ export function appendTrack(
     type === "caption" ||
     type === "text" ||
     type === "sticker" ||
+    type === "canvas" ||
     type === "effect" ||
     type === "filter" ||
     type === "overlay"
@@ -926,6 +938,7 @@ export function isFreelyResizableClip(kind: Clip["kind"]): boolean {
     kind === "text" ||
     kind === "caption" ||
     kind === "sticker" ||
+    kind === "canvas" ||
     kind === "effect" ||
     kind === "filter" ||
     kind === "image"

@@ -12,7 +12,7 @@ const BASE_SYSTEM_PROMPT = [
   "If the user asks to add animation/style/effect/color to existing text, patch that clip (e.g. animation) — do NOT insert a new text clip or treat descriptive words as new content.",
   "Use document_patch for properties, keyframes, and project/session settings.",
   "Use timeline_edit for structural ops (move, trim, split, delete, insert).",
-  "Use skill_run for generate/TTS/SFX/auto-captions when those skills are listed as available.",
+  "Use skill_run for generate/TTS/SFX/auto-captions/canvas overlays when those skills are listed as available.",
   "Use inspect only when curated context is insufficient; use stage_capture sparingly for a fresh vision plate (omit maxWidth/quality — host sends a cheap ≤640px JPEG).",
   "Destructive / review ops: call the tool; the host may require Confirm / Run plan before applying.",
   "After edits, briefly summarize what changed and mention the Action Card Restore control.",
@@ -42,6 +42,16 @@ const IMAGE_AVAILABLE = [
 const IMAGE_UNAVAILABLE =
   "Image generation (Gemini) is not configured — if the user asks for generate/edit stills, tell them to add a Gemini API key in Settings → AI.";
 
+const CANVAS_AVAILABLE = [
+  "Canvas overlay skill (Gemini) is available via skill_run with skill canvas.generate / canvas.remix.",
+  "Use for procedural animated overlays: HUD, reticle, lower-third motion, glitch/VHS, spectrum rings, kinetic type — deterministic Canvas2D programs on a canvas track.",
+  "Prefer canvas.generate over image.generate when the user wants a live animated overlay (not a still graphic).",
+  "Tune afterward with document_patch canvas.params.* or canvas.remix; known looks can also use timeline_edit insertCanvas with presetId.",
+].join(" ");
+
+const CANVAS_UNAVAILABLE =
+  "Canvas overlays (Gemini) are not configured — if the user asks for HUD/animated overlay layers, tell them to add a Gemini API key in Settings → AI.";
+
 const VOICE_AVAILABLE =
   "Voice skill (ElevenLabs) is available via skill_run with skill voice.generate.";
 
@@ -58,6 +68,7 @@ export function buildSystemPrompt(opts: CatalogBuildOpts): string {
   return [
     BASE_SYSTEM_PROMPT,
     opts.imageGemini ? IMAGE_AVAILABLE : IMAGE_UNAVAILABLE,
+    opts.imageGemini ? CANVAS_AVAILABLE : CANVAS_UNAVAILABLE,
     opts.voiceElevenlabs ? VOICE_AVAILABLE : VOICE_UNAVAILABLE,
     opts.sfxElevenlabs ? SFX_AVAILABLE : SFX_UNAVAILABLE,
     "",

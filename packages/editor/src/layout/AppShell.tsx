@@ -17,6 +17,7 @@ import { useEditorShortcuts } from "../shortcuts/useEditorShortcuts";
 import { useEditorStore } from "../store/editorStore";
 import { Header } from "./Header";
 import { MediaPanel } from "./MediaPanel";
+import { McpControlBanner } from "./McpControlBanner";
 import { PreviewPanel } from "./PreviewPanel";
 import { InspectorPanel } from "./InspectorPanel";
 import { RecordDialog } from "./RecordDialog";
@@ -78,6 +79,7 @@ export function AppShell() {
     <div className="app-shell">
       <Header />
       <UpdateAvailableBanner />
+      <McpControlBanner />
       <RecordDialog />
       <div className="app-shell__body">
         {showChat ? (

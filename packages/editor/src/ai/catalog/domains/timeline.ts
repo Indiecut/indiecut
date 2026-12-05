@@ -17,7 +17,13 @@ registerCapability({
     clipId: clipIdSchema.optional(),
     startMs: z.number(),
     trackId: z.string().optional(),
+    collision: z.enum(["spill", "ripple", "none"]).optional(),
+    snap: z.boolean().optional(),
   }),
+  constraints: [
+    "collision: spill (default, opens a new lane) | ripple (push later clips) | none (fail with collision_would_spill)",
+    "snap defaults to false (no magnet)",
+  ],
 });
 
 registerCapability({
@@ -114,7 +120,8 @@ registerCapability({
   id: "timeline.insertMedia",
   domain: "timeline",
   title: "Place media",
-  summary: "Place an existing library media asset on the timeline",
+  summary:
+    "Place an existing library audio, video, or image asset on the timeline; loopCount places back-to-back copies",
   verbs: ["timeline"],
   targets: ["timeline", "media"],
   risk: "safe",
@@ -124,7 +131,99 @@ registerCapability({
     startMs: z.number().optional(),
     durationMs: z.number().optional(),
     trackId: z.string().optional(),
+    loopCount: z.number().int().min(1).max(64).optional(),
+    snap: z.boolean().optional(),
   }),
   status: "experimental",
-  constraints: ["Media must already exist in the project media library"],
+  constraints: [
+    "Media must already exist in the project media library",
+    "Supports audio (audio lanes) and video/image (video/overlay lanes)",
+    "loopCount (1-64) places N back-to-back copies; result includes clipIds",
+    "snap defaults to false",
+  ],
+});
+
+registerCapability({
+  id: "timeline.insertCanvas",
+  domain: "timeline",
+  title: "Insert canvas overlay",
+  summary:
+    "Place a procedural canvas overlay from presetId (tactical_hud, kinetic_lower_third, spectrum_halo, vhs_camcorder) or raw code",
+  verbs: ["timeline"],
+  targets: ["timeline"],
+  risk: "safe",
+  schema: z.object({
+    action: z.literal("insertCanvas"),
+    presetId: z.string().optional(),
+    code: z.string().optional(),
+    name: z.string().optional(),
+    category: z.string().optional(),
+    params: z.record(z.string(), z.unknown()).optional(),
+    startMs: z.number().optional(),
+    durationMs: z.number().optional(),
+    trackId: z.string().optional(),
+    snap: z.boolean().optional(),
+  }),
+  constraints: [
+    "Prefer presetId for known looks; use skill_run canvas.generate for freeform AI synthesis",
+    "code must be a function body for (ctx,w,h,t,dur,p,utils) — validated before place",
+  ],
+});
+
+registerCapability({
+  id: "timeline.duplicateClip",
+  domain: "timeline",
+  title: "Duplicate clip",
+  summary:
+    "Duplicate one clip at the playhead (or startMs); returns the new clipId",
+  verbs: ["timeline"],
+  targets: ["clip"],
+  risk: "safe",
+  schema: z.object({
+    action: z.literal("duplicateClip"),
+    clipId: clipIdSchema.optional(),
+    startMs: z.number().optional(),
+  }),
+  constraints: ["Linked A/V partner is not duplicated (link is dropped)"],
+});
+
+registerCapability({
+  id: "timeline.deleteTrack",
+  domain: "timeline",
+  title: "Delete track",
+  summary:
+    "Delete a track by trackId; non-empty tracks need force:true (also deletes their clips)",
+  verbs: ["timeline"],
+  targets: ["track"],
+  risk: "review",
+  schema: z.object({
+    action: z.literal("deleteTrack"),
+    trackId: z.string(),
+    force: z.boolean().optional(),
+  }),
+  constraints: [
+    "Fails with track_not_empty when the track has clips and force !== true",
+    "Fails when the track is locked",
+  ],
+});
+
+registerCapability({
+  id: "timeline.batch",
+  domain: "timeline",
+  title: "Batch timeline edits",
+  summary:
+    "Apply several timeline ops in one call via ops[]; top-level collision and snap apply to all ops",
+  verbs: ["timeline"],
+  targets: ["timeline"],
+  risk: "review",
+  schema: z.object({
+    ops: z.array(z.object({ action: z.string() }).passthrough()).min(1),
+    collision: z.enum(["spill", "ripple", "none"]).optional(),
+    snap: z.boolean().optional(),
+  }),
+  constraints: [
+    "ops run sequentially on the same working timeline (later ops see earlier results) as one Undo",
+    "If any op fails the whole batch is rolled back and that failure is returned (failedOpIndex)",
+    "collision: spill (default) | ripple | none; snap defaults to false",
+  ],
 });

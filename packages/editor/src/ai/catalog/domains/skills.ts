@@ -121,3 +121,51 @@ registerCapability({
     },
   ],
 });
+
+registerCapability({
+  id: "skill.canvas.generate",
+  domain: "skill.canvas",
+  title: "Generate canvas overlay",
+  summary:
+    "Gemini synthesizes a deterministic Canvas2D overlay program and places it on a canvas track",
+  verbs: ["skill"],
+  targets: ["timeline"],
+  risk: "skill",
+  skill: "canvas.generate",
+  schema: z.object({
+    skill: z.literal("canvas.generate"),
+    prompt: z.string(),
+    startMs: z.number().optional(),
+    durationMs: z.number().optional(),
+    trackId: z.string().optional(),
+  }),
+  constraints: [
+    "Use for HUDs, lower-thirds, kinetic graphics, glitch/VFX overlays — not full scene stills (use image.generate).",
+    "Requires Gemini API key in Settings → AI.",
+    "After place, tune via document_patch canvas.params.* or remix with canvas.remix.",
+  ],
+  examples: [
+    {
+      skill: "canvas.generate",
+      prompt: "Futuristic drone targeting reticle with altitude telemetry",
+      durationMs: 5000,
+    },
+  ],
+});
+
+registerCapability({
+  id: "skill.canvas.remix",
+  domain: "skill.canvas",
+  title: "Remix canvas overlay",
+  summary: "Gemini rewrites an existing canvas clip's code from a prompt",
+  verbs: ["skill"],
+  targets: ["clip"],
+  risk: "skill",
+  skill: "canvas.remix",
+  schema: z.object({
+    skill: z.literal("canvas.remix"),
+    prompt: z.string(),
+    clipId: z.string(),
+  }),
+  constraints: ["clipId must be an existing kind=canvas clip"],
+});

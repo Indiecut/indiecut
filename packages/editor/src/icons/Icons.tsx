@@ -348,6 +348,16 @@ export function IconTrackSticker({ size, className }: IconProps) {
   );
 }
 
+/** Procedural canvas track glyph (frame + wave). */
+export function IconTrackCanvas({ size, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <rect x="2.25" y="3.25" width="11.5" height="9.5" rx="1.4" {...s} />
+      <path d="M4.2 9.6c1-2.6 2-2.6 3 0s2 2.6 3 0 1.2-1.6 1.6-1.6" {...s} />
+    </Svg>
+  );
+}
+
 /** Video / overlay track glyph (frame + play). */
 export function IconTrackVideo({ size, className }: IconProps) {
   return (

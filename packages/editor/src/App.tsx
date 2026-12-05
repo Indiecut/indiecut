@@ -8,6 +8,7 @@ import { DeleteProjectDialog } from "./layout/DeleteProjectDialog";
 import { ExportModal } from "./layout/ExportModal";
 import { NeedProjectDialog } from "./layout/NeedProjectDialog";
 import { isCloudAiAvailable } from "./ai/isCloudAiAvailable";
+import { installMcpBridge } from "./ai/mcp/installMcpBridge";
 import { loadAiSecrets } from "./ai/secrets/aiSecrets";
 import { AiSettingsPanel } from "./layout/AiSettingsPanel";
 import { ProjectSettingsModal } from "./layout/ProjectSettingsModal";
@@ -47,6 +48,11 @@ export default function App() {
       cancelled = true;
     };
   }, [cloudAi]);
+
+  useEffect(() => {
+    if (!ready) return;
+    return installMcpBridge();
+  }, [ready]);
 
   // After boot (and whenever the tab becomes visible again), reopen Interrupted
   // export UI if a checkpoint/session survived sleep or renderer reload.

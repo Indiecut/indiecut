@@ -204,6 +204,7 @@ export function PreviewSelectionOverlay({ stageRef }: Props) {
     (selected.clip.kind === "text" ||
       selected.clip.kind === "caption" ||
       selected.clip.kind === "sticker" ||
+      selected.clip.kind === "canvas" ||
       selected.clip.kind === "video" ||
       selected.clip.kind === "image") &&
     !selected.track.locked &&

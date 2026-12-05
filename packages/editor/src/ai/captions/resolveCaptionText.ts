@@ -49,9 +49,11 @@ export function captionTextForCue(
   if (!cue) return null;
   const text = cue.text.trim();
   if (!text) return null;
+  const { runs: _docRuns, ...docStyle } = caption.style;
+  const { runs: _cueRuns, ...cueStyle } = cue.style ?? {};
   return {
-    ...caption.style,
-    ...cue.style,
+    ...docStyle,
+    ...cueStyle,
     content: cue.text,
   };
 }
@@ -60,9 +62,11 @@ export function captionTextForCue(
 export function resolveCaptionCueStyle(
   caption: CaptionProps,
   cue: CaptionCue | null | undefined,
-): Omit<TextProps, "content"> {
-  if (!cue?.style) return caption.style;
-  return { ...caption.style, ...cue.style };
+): Omit<TextProps, "content" | "runs"> {
+  const { runs: _docRuns, ...docStyle } = caption.style;
+  if (!cue?.style) return docStyle;
+  const { runs: _cueRuns, ...cueStyle } = cue.style;
+  return { ...docStyle, ...cueStyle };
 }
 
 export function resolveCaptionCuePosition(

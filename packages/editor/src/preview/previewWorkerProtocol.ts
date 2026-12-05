@@ -70,6 +70,17 @@ export type PreviewSeekLayer = {
   text?: TextProps | null;
   /** Cache / draw-key id for text (usually clip id). */
   textKey?: string | null;
+  /** Procedural canvas overlay — worker runs rasterizeCanvasOverlay. */
+  canvas?: {
+    code: string;
+    params: Record<string, string | number | boolean> & {
+      text: string;
+      color: string;
+      speed: number;
+      intensity: number;
+      scale: number;
+    };
+  } | null;
   placement?: LayerPlacement | null;
   /**
    * Logical content size for native placement (e.g. kinetic 256×256 while the
@@ -200,6 +211,9 @@ export type PreviewWorkerCaptureComposite = {
   quality?: number;
   /** Prefer image/jpeg or image/webp. */
   mimeType?: "image/jpeg" | "image/webp";
+  /** Optional layout size override for content-crop (defaults to last seek). */
+  layoutWidth?: number;
+  layoutHeight?: number;
 };
 
 export type PreviewWorkerRequest =

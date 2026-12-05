@@ -529,6 +529,23 @@ export function usePreviewController(canvasHostRef: {
             });
             continue;
           }
+          if (l.kind === "canvas" && l.clip.canvas) {
+            seekLayers.push({
+              sourceMs: 0,
+              transform: l.resolvedTransform,
+              transform3d: l.resolvedTransform3d,
+              blendMode: l.clip.blendMode ?? "normal",
+              opacity: l.resolvedOpacity ?? 1,
+              placement: "native",
+              localMs: l.localMs,
+              clipDurationMs: l.clip.durationMs,
+              canvas: {
+                code: l.clip.canvas.code,
+                params: l.clip.canvas.params,
+              },
+            });
+            continue;
+          }
           if (l.kind === "sticker" && l.stickerId) {
             const assetId = stickerAssetId(l.stickerId, l.clip.stickerStyle);
             if (!isPreviewAssetLoaded(assetId)) {

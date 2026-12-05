@@ -109,6 +109,10 @@ export function contentSizeForClip(
     return { width: STICKER_NATIVE, height: STICKER_NATIVE };
   }
 
+  if (clip.kind === "canvas") {
+    return { width: layoutW, height: layoutH };
+  }
+
   if (clip.kind === "text") {
     const fromWorker = getPreviewTextLayout(clip.id);
     if (fromWorker) return fromWorker;
@@ -211,13 +215,14 @@ export function stageGeometryForClip(
 
 function isPickableKind(
   kind: string,
-): kind is "video" | "image" | "text" | "caption" | "sticker" {
+): kind is "video" | "image" | "text" | "caption" | "sticker" | "canvas" {
   return (
     kind === "video" ||
     kind === "image" ||
     kind === "text" ||
     kind === "caption" ||
-    kind === "sticker"
+    kind === "sticker" ||
+    kind === "canvas"
   );
 }
 

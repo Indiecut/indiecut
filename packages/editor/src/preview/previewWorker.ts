@@ -21,6 +21,7 @@ import {
   rasterizeTextUnit,
 } from "../compositor/textUnits";
 import {
+  computeFittedRect,
   resolveTransform,
   transformFingerprint,
 } from "../compositor/transform";
@@ -42,6 +43,10 @@ import {
 } from "../engine/textAnimation";
 import { sampleTransition } from "../engine/transitions";
 import type { ResolvedTransform } from "../engine/animatable";
+import {
+  canvasLayerFingerprint,
+  canvasLayerToSource,
+} from "../canvas/canvasLayerSource";
 import { ensureTextFontsLoaded } from "../fonts/registry";
 import type { BlendMode, TextProps } from "../project/types";
 import type {
@@ -70,6 +75,9 @@ let stageCtx: OffscreenCanvasRenderingContext2D | null = null;
 let stageWidth = 0;
 let stageHeight = 0;
 let fit: CompositorFit = "contain";
+/** Last seek layout — used to crop captures to the active content frame. */
+let lastLayoutWidth = 0;
+let lastLayoutHeight = 0;
 
 const assets = new Map<string, AssetEntry>();
 /** Cached text rasters keyed by textKey + props/scale fingerprint. */
@@ -288,6 +296,10 @@ function layerDrawKey(layer: PreviewSeekLayer, fps: number): string {
   }
   if (layer.role === "effect" && layer.effect) {
     return `role:effect|${layer.effect.effectId}@${(layer.effect.intensity ?? 1).toFixed(3)}|${Math.round(layer.localMs ?? 0)}`;
+  }
+
+  if (layer.canvas) {
+    return `canvas:${canvasLayerFingerprint(layer)}|${xf}|${x3}|${blend}|${opac}|${place}`;
   }
 
   if (layer.text) {
@@ -787,6 +799,8 @@ async function handleSeek(msg: Extract<PreviewWorkerRequest, { type: "seek" }>) 
 
   const layoutWidth = Math.max(1, msg.layoutWidth || stageWidth);
   const layoutHeight = Math.max(1, msg.layoutHeight || stageHeight);
+  lastLayoutWidth = layoutWidth;
+  lastLayoutHeight = layoutHeight;
   const drawKey = `${layoutWidth}x${layoutHeight}|${layers
     .map((l) => layerDrawKey(l, fps))
     .join("||")}`;
@@ -829,6 +843,12 @@ async function handleSeek(msg: Extract<PreviewWorkerRequest, { type: "seek" }>) 
           flushComposed(composed, layoutWidth, layoutHeight, false);
         }
         await applyStagePostPass(layer.role, layer);
+        continue;
+      }
+
+      if (layer.canvas) {
+        const canvasLayer = canvasLayerToSource(layer, layoutWidth, layoutHeight);
+        if (canvasLayer) composed.push(canvasLayer);
         continue;
       }
 
@@ -964,21 +984,37 @@ async function handleCaptureComposite(
   const quality = Math.min(1, Math.max(0.1, msg.quality ?? 0.7));
   const mimeType = msg.mimeType === "image/webp" ? "image/webp" : "image/jpeg";
 
-  const scale = Math.min(1, maxWidth / stageWidth);
-  const outW = Math.max(1, Math.round(stageWidth * scale));
-  const outH = Math.max(1, Math.round(stageHeight * scale));
+  // Crop to the compositor content rect (layout fitted with contain) so agents
+  // don't get preview-host letterbox bars.
+  const layoutW = Math.max(
+    1,
+    msg.layoutWidth ?? (lastLayoutWidth || stageWidth),
+  );
+  const layoutH = Math.max(
+    1,
+    msg.layoutHeight ?? (lastLayoutHeight || stageHeight),
+  );
+  const fitted = computeFittedRect(layoutW, layoutH, stageWidth, stageHeight, fit);
+  const sx = fitted ? Math.max(0, Math.floor(fitted.dx)) : 0;
+  const sy = fitted ? Math.max(0, Math.floor(fitted.dy)) : 0;
+  const sw = fitted
+    ? Math.max(1, Math.min(stageWidth - sx, Math.ceil(fitted.drawW)))
+    : stageWidth;
+  const sh = fitted
+    ? Math.max(1, Math.min(stageHeight - sy, Math.ceil(fitted.drawH)))
+    : stageHeight;
+
+  const scale = Math.min(1, maxWidth / sw);
+  const outW = Math.max(1, Math.round(sw * scale));
+  const outH = Math.max(1, Math.round(sh * scale));
 
   try {
-    let source: OffscreenCanvas = stage;
-    if (outW !== stageWidth || outH !== stageHeight) {
-      const scaled = new OffscreenCanvas(outW, outH);
-      const ctx = scaled.getContext("2d");
-      if (!ctx) throw new Error("2D context unavailable for capture");
-      ctx.drawImage(stage, 0, 0, outW, outH);
-      source = scaled;
-    }
+    const cropped = new OffscreenCanvas(outW, outH);
+    const ctx = cropped.getContext("2d");
+    if (!ctx) throw new Error("2D context unavailable for capture");
+    ctx.drawImage(stage, sx, sy, sw, sh, 0, 0, outW, outH);
 
-    const blob = await source.convertToBlob({ type: mimeType, quality });
+    const blob = await cropped.convertToBlob({ type: mimeType, quality });
     const buffer = await blob.arrayBuffer();
     const response: PreviewWorkerResponse = {
       type: "capturedComposite",

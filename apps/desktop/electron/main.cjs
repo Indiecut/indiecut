@@ -153,6 +153,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      // Keep WebGL / rAF alive while an external AI agent (Cursor, etc.) is focused.
+      backgroundThrottling: false,
     },
   });
 
@@ -847,12 +849,53 @@ handle("ai:anthropicProbe", async (_event, opts) => {
   }
 });
 
+const {
+  getMcpStatus,
+  applyMcpConfig,
+  regenerateMcpToken,
+  bootMcpFromConfig,
+  stopMcpServer,
+} = require("./mcp/server.cjs");
+const {
+  setAnnouncedTools,
+  markRendererReady,
+  handleInvokeResult,
+} = require("./mcp/bridge.cjs");
+
+handle("mcp:getStatus", async () => getMcpStatus());
+
+handle("mcp:setEnabled", async (_event, enabled) => {
+  return applyMcpConfig({ enabled: Boolean(enabled) });
+});
+
+handle("mcp:setPort", async (_event, port) => {
+  const n = Number(port);
+  if (!Number.isInteger(n)) {
+    throw new Error("Port must be an integer");
+  }
+  return applyMcpConfig({ port: n });
+});
+
+handle("mcp:regenerateToken", async () => regenerateMcpToken());
+
+handle("mcp:announceTools", async (event, tools) => {
+  setAnnouncedTools(tools);
+  markRendererReady(event.sender);
+  return { ok: true };
+});
+
+handle("mcp:invokeResult", async (_event, payload) => {
+  handleInvokeResult(payload ?? {});
+  return { ok: true };
+});
+
 app.whenReady().then(() => {
   installContentSecurityPolicy();
   if (process.platform === "darwin" && app.dock && fssync.existsSync(APP_ICON)) {
     app.dock.setIcon(APP_ICON);
   }
   createWindow();
+  void bootMcpFromConfig();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -869,7 +912,12 @@ app.on("window-all-closed", () => {
     powerSaveBlocker.stop(exportSleepBlockerId);
   }
   exportSleepBlockerId = null;
+  void stopMcpServer();
   if (process.platform !== "darwin") {
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  void stopMcpServer();
 });

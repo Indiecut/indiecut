@@ -140,6 +140,23 @@ describe("timeline_edit protocol", () => {
     assert.equal(inserted!.text?.strokeWidth, 4);
   });
 
+  it("insertCanvas places a preset overlay on a canvas track", async () => {
+    seedProject([]);
+    const batch = createMutationBatch();
+    const result = await executeTimelineEdit(
+      { action: "insertCanvas", presetId: "tactical_hud", startMs: 500 },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    const canvasTrack = batch.tracks.find((t) => t.type === "canvas");
+    assert.ok(canvasTrack);
+    const clip = canvasTrack!.clips[0]!;
+    assert.equal(clip.kind, "canvas");
+    assert.equal(clip.startMs, 500);
+    assert.equal(clip.canvas?.presetId, "tactical_hud");
+    assert.ok(clip.canvas?.code.includes("ctx"));
+  });
+
   it("confirm gate still fires for multi-delete", () => {
     const tracks: Track[] = [
       {

@@ -210,6 +210,48 @@ export interface IndieCutWindowBridge {
   onFullScreenChange: (listener: (fullScreen: boolean) => void) => () => void;
 }
 
+/** Local MCP server status (desktop Electron main). */
+export type IndieCutMcpStatus = {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  host: string;
+  url: string;
+  token: string;
+  error: string | null;
+};
+
+export type IndieCutMcpToolDef = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+
+export type IndieCutMcpInvokePayload = {
+  id: string;
+  toolName: string;
+  args: Record<string, unknown>;
+};
+
+export type IndieCutMcpInvokeResult = {
+  id: string;
+  result?: unknown;
+  error?: string;
+};
+
+/** Desktop-only local MCP server control + renderer invoke bridge. */
+export interface IndieCutMcpBridge {
+  getStatus: () => Promise<IndieCutMcpStatus>;
+  setEnabled: (enabled: boolean) => Promise<IndieCutMcpStatus>;
+  setPort: (port: number) => Promise<IndieCutMcpStatus>;
+  regenerateToken: () => Promise<IndieCutMcpStatus>;
+  announceTools: (tools: IndieCutMcpToolDef[]) => Promise<{ ok: boolean }>;
+  sendResult: (payload: IndieCutMcpInvokeResult) => Promise<{ ok: boolean }>;
+  onInvoke: (
+    listener: (payload: IndieCutMcpInvokePayload) => void,
+  ) => () => void;
+}
+
 export interface IndieCutBridge {
   version: string;
   dialog: IndieCutDialogBridge;
@@ -221,5 +263,7 @@ export interface IndieCutBridge {
   secrets?: IndieCutSecretsBridge;
   ai?: IndieCutAiBridge;
   window?: IndieCutWindowBridge;
+  /** Present only in the desktop Electron preload bridge. */
+  mcp?: IndieCutMcpBridge;
   getPathForFile: (file: File) => string;
 }

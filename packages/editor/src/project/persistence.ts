@@ -81,6 +81,7 @@ const TRACK_TYPES = new Set<TrackType>([
   "text",
   "caption",
   "sticker",
+  "canvas",
   "effect",
   "filter",
 ]);
@@ -92,6 +93,7 @@ const CLIP_KINDS = new Set<ClipKind>([
   "text",
   "caption",
   "sticker",
+  "canvas",
   "effect",
   "filter",
   "transition",
@@ -406,6 +408,7 @@ function parseClip(raw: unknown): Clip | null {
     filter: parseFilterParams(raw.filter),
     transition: parseTransitionParams(raw.transition),
     effect: parseEffectParams(raw.effect),
+    canvas: parseCanvasParams(raw.canvas),
     audio: parseAudioMixParams(raw.audio),
     masksEnabled:
       typeof raw.masksEnabled === "boolean" ? raw.masksEnabled : undefined,
@@ -561,7 +564,8 @@ function parseCaptionCue(raw: unknown, index: number): CaptionCue | null {
   if (isPlainObject(raw.style)) {
     const parsed = parseTextProps({ ...raw.style, content: "" });
     if (parsed) {
-      const { content: _content, ...rest } = parsed;
+      // Caption styles are look-only; strip content/runs so cue.text wins at render.
+      const { content: _content, runs: _runs, ...rest } = parsed;
       style = rest;
     }
   }
@@ -608,7 +612,10 @@ export function parseCaptionProps(raw: unknown): CaptionProps | undefined {
     .filter((c): c is CaptionCue => c !== null);
   const styleRaw = isPlainObject(raw.style) ? raw.style : {};
   const styleParsed = parseTextProps({ ...styleRaw, content: "" });
-  const { content: _content, ...style } = styleParsed ?? { content: "" };
+  // Caption styles are look-only; strip content/runs so cue.text wins at render.
+  const { content: _content, runs: _runs, ...style } = styleParsed ?? {
+    content: "",
+  };
   const position: CaptionPosition =
     raw.position === "top" ||
     raw.position === "center" ||
@@ -1139,6 +1146,54 @@ function parseEffectParams(raw: unknown): Clip["effect"] {
   return {
     effectId,
     intensity,
+  };
+}
+
+function parseCanvasParams(raw: unknown): Clip["canvas"] {
+  if (!isPlainObject(raw)) return undefined;
+  const code = typeof raw.code === "string" ? raw.code : "";
+  if (!code.trim()) return undefined;
+  const paramsRaw = isPlainObject(raw.params) ? raw.params : {};
+  const params: NonNullable<Clip["canvas"]>["params"] = {
+    text: typeof paramsRaw.text === "string" ? paramsRaw.text : "",
+    color:
+      typeof paramsRaw.color === "string" ? paramsRaw.color : "#22d3ee",
+    speed:
+      typeof paramsRaw.speed === "number" && Number.isFinite(paramsRaw.speed)
+        ? paramsRaw.speed
+        : 1,
+    intensity:
+      typeof paramsRaw.intensity === "number" &&
+      Number.isFinite(paramsRaw.intensity)
+        ? paramsRaw.intensity
+        : 1,
+    scale:
+      typeof paramsRaw.scale === "number" && Number.isFinite(paramsRaw.scale)
+        ? paramsRaw.scale
+        : 1,
+  };
+  for (const [k, v] of Object.entries(paramsRaw)) {
+    if (k in params) continue;
+    if (
+      typeof v === "string" ||
+      typeof v === "number" ||
+      typeof v === "boolean"
+    ) {
+      params[k] = v;
+    }
+  }
+  return {
+    name: typeof raw.name === "string" ? raw.name : undefined,
+    category: typeof raw.category === "string" ? raw.category : undefined,
+    code,
+    params,
+    presetId: typeof raw.presetId === "string" ? raw.presetId : undefined,
+    runtimeError:
+      typeof raw.runtimeError === "string"
+        ? raw.runtimeError
+        : raw.runtimeError === null
+          ? null
+          : undefined,
   };
 }
 

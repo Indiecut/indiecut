@@ -9,6 +9,10 @@ import {
   executeImageEditFrame,
   executeImageGenerate,
 } from "../tools/imageTools";
+import {
+  executeCanvasGenerate,
+  executeCanvasRemix,
+} from "../tools/canvasTools";
 import { executeSfxGenerate } from "../tools/sfxTools";
 import { executeVoiceGenerate } from "../tools/voiceTools";
 import type { MutationBatch } from "../tools/mutationBatch";
@@ -91,6 +95,30 @@ export async function executeSkillRun(
       if (mediaId) batch.importedMediaIds.push(mediaId);
     }
     return result;
+  }
+
+  if (skill === "canvas.generate") {
+    if (!hasGeminiKey()) {
+      return {
+        ok: false,
+        summary:
+          "Gemini is not configured — add a Gemini API key in Settings → AI",
+        data: { error: "gemini_not_configured" },
+      };
+    }
+    return executeCanvasGenerate(skillInput, batch, signal);
+  }
+
+  if (skill === "canvas.remix") {
+    if (!hasGeminiKey()) {
+      return {
+        ok: false,
+        summary:
+          "Gemini is not configured — add a Gemini API key in Settings → AI",
+        data: { error: "gemini_not_configured" },
+      };
+    }
+    return executeCanvasRemix(skillInput, batch, signal);
   }
 
   if (skill === "captions.auto") {

@@ -82,6 +82,7 @@ export function ChatPanel() {
 
   const [keyReady, setKeyReady] = useState(() => hasAnthropicKey());
   const [imageSkill, setImageSkill] = useState(() => hasGeminiKey());
+  const [canvasSkill, setCanvasSkill] = useState(() => hasGeminiKey());
   const [voiceSkill, setVoiceSkill] = useState(() => hasElevenLabsVoice());
   const [sfxSkill, setSfxSkill] = useState(() => hasElevenLabsSfx());
   const [copyMenu, setCopyMenu] = useState<ChatCopyMenuState | null>(null);
@@ -94,12 +95,14 @@ export function ChatPanel() {
   useEffect(() => {
     setKeyReady(hasAnthropicKey());
     setImageSkill(hasGeminiKey());
+    setCanvasSkill(hasGeminiKey());
     setVoiceSkill(hasElevenLabsVoice());
     setSfxSkill(hasElevenLabsSfx());
     setModelId(getChatModelId());
     return subscribeAiSecrets(() => {
       setKeyReady(hasAnthropicKey());
       setImageSkill(hasGeminiKey());
+      setCanvasSkill(hasGeminiKey());
       setVoiceSkill(hasElevenLabsVoice());
       setSfxSkill(hasElevenLabsSfx());
       setModelId(getChatModelId());
@@ -186,6 +189,20 @@ export function ChatPanel() {
             </span>
             <span
               className={
+                canvasSkill
+                  ? "chat-panel__skill"
+                  : "chat-panel__skill chat-panel__skill--disabled"
+              }
+              title={
+                canvasSkill
+                  ? "Gemini canvas overlay generate / remix available"
+                  : "Add Gemini API key in Settings → AI"
+              }
+            >
+              Canvas
+            </span>
+            <span
+              className={
                 voiceSkill
                   ? "chat-panel__skill"
                   : "chat-panel__skill chat-panel__skill--disabled"
@@ -225,7 +242,7 @@ export function ChatPanel() {
           <p className="chat-panel__empty">
             {chatMode === "ask"
               ? "Ask for editing suggestions — IndieCut won’t change the timeline in Ask mode. Switch to Agent to apply edits."
-              : "Ask IndieCut to edit the timeline or selected clip — for example “split at the playhead” or “make the selected title bigger and white”. Destructive multi-clip deletes ask for Confirm first."}
+              : "Ask IndieCut to edit the timeline or selected clip — for example “split at the playhead”, “make the selected title bigger and white”, or “add a tactical HUD overlay”. Destructive multi-clip deletes ask for Confirm first."}
           </p>
         ) : null}
         {messages.map((m) => {

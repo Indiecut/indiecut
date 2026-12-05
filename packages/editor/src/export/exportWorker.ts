@@ -13,6 +13,7 @@ import {
   Quality,
   StreamTarget,
 } from "mediabunny";
+import { canvasLayerToSource } from "../canvas/canvasLayerSource";
 import { applyCropToCanvas } from "../compositor/crop";
 import { draw } from "../compositor/draw";
 import {
@@ -926,6 +927,12 @@ async function drawExportFrame(
         flushComposed(composed, layoutWidth, layoutHeight, false);
       }
       await applyStagePostPass(layer.role, layer);
+      continue;
+    }
+
+    if (layer.canvas) {
+      const canvasLayer = canvasLayerToSource(layer, layoutWidth, layoutHeight);
+      if (canvasLayer) composed.push(canvasLayer);
       continue;
     }
 

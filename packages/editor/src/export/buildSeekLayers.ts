@@ -227,6 +227,24 @@ export async function buildSeekLayersAtTime(
       continue;
     }
 
+    if (l.kind === "canvas" && l.clip.canvas) {
+      seekLayers.push({
+        sourceMs: 0,
+        transform: l.resolvedTransform,
+        transform3d: l.resolvedTransform3d,
+        blendMode: l.clip.blendMode,
+        opacity: l.resolvedOpacity,
+        placement: "native",
+        localMs: l.localMs,
+        clipDurationMs: l.clip.durationMs,
+        canvas: {
+          code: l.clip.canvas.code,
+          params: l.clip.canvas.params,
+        },
+      });
+      continue;
+    }
+
     if (l.kind === "sticker" && l.stickerId) {
       seekLayers.push({
         assetId: stickerAssetId(l.stickerId, l.clip.stickerStyle),

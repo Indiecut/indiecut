@@ -4,8 +4,12 @@ import {
   findClipInTracks,
   isFreelyResizableClip,
   moveClip,
+  pasteClips,
+  pruneEmptyTracks,
+  ripplePushLaterClips,
   rippleDeleteMany,
   splitClipAt,
+  trackRangeIsFree,
   trimClipEdge,
 } from "../../engine/timelineOps";
 import { placeStickerOnTracks } from "../../media/addStickerToTimeline";
@@ -14,8 +18,15 @@ import {
   textPropsForPreset,
   type TextPresetId,
 } from "../../media/addTextToTimeline";
-import { placeImageOnTracks } from "../../media/placeImageOnTracks";
-import type { Clip, TextProps, Track } from "../../project/types";
+import { placeCanvasOnTracks } from "../../media/addCanvasToTimeline";
+import { placeMediaOnTracks } from "../../media/placeMediaOnTracks";
+import {
+  canvasPresetToClipParams,
+  findCanvasPreset,
+} from "../../canvas/canvasPresets";
+import { defaultCanvasParams } from "../../canvas/compileCanvasCode";
+import { validateCanvasCode } from "../../canvas/canvasRasterClient";
+import type { CanvasClipParams, Clip, TextProps, Track } from "../../project/types";
 import { SHAPE_STICKER_ID } from "../../project/types";
 import { findSticker, loadStickerManifest } from "../../stickers/manifest";
 import { defaultShapeStickerStyle } from "../../stickers/shapeStickerSvg";
@@ -32,6 +43,46 @@ import {
 } from "../tools/clipHelpers";
 import { markBatchDirty, type MutationBatch } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
+
+export type TimelineCollisionMode = "spill" | "ripple" | "none";
+
+export type TimelineEditOptions = {
+  collision: TimelineCollisionMode;
+  /** Magnet snapping (default OFF for AI edits). */
+  snap: boolean;
+};
+
+const DEFAULT_EDIT_OPTIONS: TimelineEditOptions = {
+  collision: "spill",
+  snap: false,
+};
+
+/**
+ * Shared parse of `collision` / `snap`. Values on `input` win; otherwise
+ * `defaults` (e.g. batch top-level) apply.
+ */
+function parseEditOptions(
+  input: Record<string, unknown>,
+  defaults: TimelineEditOptions = DEFAULT_EDIT_OPTIONS,
+): TimelineEditOptions | ToolResult {
+  let collision = defaults.collision;
+  if (input.collision !== undefined) {
+    if (
+      input.collision !== "spill" &&
+      input.collision !== "ripple" &&
+      input.collision !== "none"
+    ) {
+      return {
+        ok: false,
+        summary: `Invalid collision: ${String(input.collision)} (use spill | ripple | none)`,
+        data: { error: "invalid_collision", collision: input.collision },
+      };
+    }
+    collision = input.collision;
+  }
+  const snap = input.snap === undefined ? defaults.snap : input.snap === true;
+  return { collision, snap };
+}
 
 function applyTracks(
   batch: MutationBatch,
@@ -117,6 +168,7 @@ function resolveTrimTargets(
 function executeMove(
   input: Record<string, unknown>,
   batch: MutationBatch,
+  options: TimelineEditOptions = DEFAULT_EDIT_OPTIONS,
 ): ToolResult {
   const resolved = resolveClipId(input, batch.tracks);
   if ("error" in resolved) return resolved.error;
@@ -158,12 +210,46 @@ function executeMove(
     }
   }
 
+  let tracksBefore = batch.tracks;
+
+  if (options.collision === "ripple") {
+    const found = findClipInTracks(tracksBefore, resolved.clipId);
+    const destTrack = targetTrackId
+      ? tracksBefore.find((t) => t.id === targetTrackId)
+      : found?.track;
+    if (found && destTrack) {
+      const newStart = Math.max(0, input.startMs);
+      const dur = found.clip.durationMs;
+      if (!trackRangeIsFree(destTrack, newStart, dur, resolved.clipId)) {
+        const newEnd = newStart + dur;
+        const overlapping = destTrack.clips
+          .filter(
+            (c) =>
+              c.id !== resolved.clipId &&
+              c.startMs < newEnd &&
+              newStart < c.startMs + c.durationMs,
+          )
+          .sort((a, b) => a.startMs - b.startMs);
+        const firstOverlapping = overlapping[0];
+        if (firstOverlapping) {
+          tracksBefore = ripplePushLaterClips({
+            tracks: tracksBefore,
+            trackId: destTrack.id,
+            fromMs: firstOverlapping.startMs,
+            deltaMs: newEnd - firstOverlapping.startMs,
+            excludeClipId: resolved.clipId,
+          });
+        }
+      }
+    }
+  }
+
   const result = moveClip({
-    tracks: batch.tracks,
+    tracks: tracksBefore,
     clipId: resolved.clipId,
     startMs: input.startMs,
     playheadMs: store.project.playheadMs,
-    magnetEnabled: store.magnetEnabled,
+    magnetEnabled: options.snap,
     pxPerSec: store.timelinePxPerSec,
     targetTrackId,
     intentionalLaneMove: Boolean(targetTrackId),
@@ -174,6 +260,23 @@ function executeMove(
       ok: false,
       summary: `Could not move clip ${resolved.clipId}`,
       data: { error: "move_failed", clipId: resolved.clipId },
+    };
+  }
+
+  // none / ripple: never open a spill lane — fail without touching the batch.
+  if (
+    options.collision !== "spill" &&
+    (result.usedSpillTrackId || result.tracks.length > tracksBefore.length)
+  ) {
+    return {
+      ok: false,
+      summary: `Move of ${resolved.clipId} to ${Math.round(input.startMs)}ms would collide and spill onto a new track (collision=${options.collision})`,
+      data: {
+        error: "collision_would_spill",
+        clipId: resolved.clipId,
+        startMs: input.startMs,
+        collision: options.collision,
+      },
     };
   }
 
@@ -635,6 +738,7 @@ async function executeInsertSticker(
 function executeInsertMedia(
   input: Record<string, unknown>,
   batch: MutationBatch,
+  options: TimelineEditOptions = DEFAULT_EDIT_OPTIONS,
 ): ToolResult {
   const mediaId = typeof input.mediaId === "string" ? input.mediaId : "";
   if (!mediaId) {
@@ -653,30 +757,49 @@ function executeInsertMedia(
       data: { error: "media_not_found", mediaId },
     };
   }
-  if (asset.kind !== "image" && asset.kind !== "video") {
+  if (
+    asset.kind !== "image" &&
+    asset.kind !== "video" &&
+    asset.kind !== "audio"
+  ) {
     return {
       ok: false,
-      summary: `insertMedia currently supports image/video (got ${asset.kind})`,
+      summary: `insertMedia supports audio/video/image (got ${asset.kind})`,
       data: { error: "unsupported_media_kind", kind: asset.kind },
     };
   }
 
+  let loopCount: number | undefined;
+  if (input.loopCount !== undefined) {
+    if (
+      typeof input.loopCount !== "number" ||
+      !Number.isFinite(input.loopCount) ||
+      input.loopCount < 1
+    ) {
+      return {
+        ok: false,
+        summary: "loopCount must be an integer >= 1",
+        data: { error: "invalid_loopCount", loopCount: input.loopCount },
+      };
+    }
+    loopCount = Math.floor(input.loopCount);
+  }
+
   const exactStart =
     typeof input.startMs === "number" && Number.isFinite(input.startMs);
-  const placed = placeImageOnTracks({
+  const placed = placeMediaOnTracks({
     tracks: batch.tracks,
-    assetId: mediaId,
+    asset,
     targetTrackId:
       typeof input.trackId === "string" ? input.trackId : undefined,
     startMs: exactStart ? (input.startMs as number) : undefined,
     durationMs:
-      typeof input.durationMs === "number"
-        ? input.durationMs
-        : asset.durationMs || undefined,
+      typeof input.durationMs === "number" ? input.durationMs : undefined,
     exactStart,
     playheadMs: store.project.playheadMs,
-    magnetEnabled: store.magnetEnabled,
+    magnetEnabled: options.snap,
     pxPerSec: store.timelinePxPerSec,
+    loopCount,
   });
 
   if (!placed) {
@@ -687,11 +810,235 @@ function executeInsertMedia(
     };
   }
 
+  const looped = placed.clips.length > 1;
   return applyTracks(
     batch,
     placed.tracks,
-    `Placed media ${asset.name}`,
-    { clipId: placed.clip.id, trackId: placed.trackId, mediaId },
+    looped
+      ? `Placed media ${asset.name} ×${placed.clips.length}`
+      : `Placed media ${asset.name}`,
+    {
+      clipId: placed.firstClip.id,
+      trackId: placed.firstTrackId,
+      mediaId,
+      ...(looped
+        ? {
+            clipIds: placed.clips.map((c) => c.id),
+            trackIds: placed.trackIds,
+            loopCount: placed.clips.length,
+          }
+        : {}),
+    },
+  );
+}
+
+async function executeInsertCanvas(
+  input: Record<string, unknown>,
+  batch: MutationBatch,
+  options: TimelineEditOptions = DEFAULT_EDIT_OPTIONS,
+): Promise<ToolResult> {
+  const store = getEditorStore();
+  const presetId =
+    typeof input.presetId === "string" ? input.presetId.trim() : "";
+  let canvas: CanvasClipParams | null = null;
+  let blendMode: Clip["blendMode"] = "normal";
+
+  if (presetId) {
+    const preset = findCanvasPreset(presetId);
+    if (!preset) {
+      return {
+        ok: false,
+        summary: `Unknown canvas preset: ${presetId}`,
+        data: { error: "unknown_preset", presetId },
+      };
+    }
+    canvas = canvasPresetToClipParams(preset);
+    blendMode = preset.blendMode ?? "normal";
+  } else if (typeof input.code === "string" && input.code.trim()) {
+    const params = defaultCanvasParams(
+      input.params && typeof input.params === "object"
+        ? (input.params as Partial<CanvasClipParams["params"]>)
+        : undefined,
+    );
+    const validated = await validateCanvasCode(input.code, params);
+    if (!validated.ok) {
+      return {
+        ok: false,
+        summary: `Invalid canvas code: ${validated.error}`,
+        data: { error: "invalid_canvas_code", message: validated.error },
+      };
+    }
+    canvas = {
+      name: typeof input.name === "string" ? input.name : "Canvas Overlay",
+      category:
+        typeof input.category === "string" ? input.category : "VFX",
+      code: input.code.trim(),
+      params,
+      runtimeError: null,
+    };
+    if (typeof input.blendMode === "string") {
+      blendMode = input.blendMode as Clip["blendMode"];
+    }
+  } else {
+    return {
+      ok: false,
+      summary: "insertCanvas requires presetId or code",
+      data: { error: "missing_canvas_source" },
+    };
+  }
+
+  const exactStart =
+    typeof input.startMs === "number" && Number.isFinite(input.startMs);
+  const placed = placeCanvasOnTracks({
+    tracks: batch.tracks,
+    canvas,
+    blendMode,
+    targetTrackId:
+      typeof input.trackId === "string" ? input.trackId : undefined,
+    startMs: exactStart ? (input.startMs as number) : undefined,
+    durationMs:
+      typeof input.durationMs === "number" ? input.durationMs : undefined,
+    exactStart,
+    playheadMs: store.project.playheadMs,
+    magnetEnabled: options.snap,
+    pxPerSec: store.timelinePxPerSec,
+  });
+  if (!placed) {
+    return {
+      ok: false,
+      summary: "Could not place canvas overlay",
+      data: { error: "insert_canvas_failed" },
+    };
+  }
+  return applyTracks(
+    batch,
+    placed.tracks,
+    `Inserted canvas ${canvas.name ?? "overlay"}`,
+    {
+      clipId: placed.clip.id,
+      trackId: placed.trackId,
+      presetId: canvas.presetId,
+    },
+  );
+}
+
+function executeDuplicateClip(
+  input: Record<string, unknown>,
+  batch: MutationBatch,
+): ToolResult {
+  const resolved = resolveClipId(input, batch.tracks);
+  if ("error" in resolved) return resolved.error;
+  const editable = assertEditable(batch.tracks, resolved.clipId);
+  if (isToolResult(editable)) return editable;
+
+  const found = findClipInTracks(batch.tracks, resolved.clipId);
+  if (!found) {
+    return {
+      ok: false,
+      summary: `Clip not found: ${resolved.clipId}`,
+      data: { error: "clip_not_found", clipId: resolved.clipId },
+    };
+  }
+
+  const store = getEditorStore();
+  const atMs =
+    typeof input.startMs === "number" && Number.isFinite(input.startMs)
+      ? Math.max(0, input.startMs)
+      : store.project.playheadMs;
+
+  const pasted = pasteClips({
+    tracks: batch.tracks,
+    clips: [found.clip],
+    sourceTrackIds: [found.track.id],
+    playheadMs: atMs,
+  });
+  if (!pasted || !pasted.firstClipId) {
+    return {
+      ok: false,
+      summary: `Could not duplicate ${resolved.clipId}`,
+      data: { error: "duplicate_failed", clipId: resolved.clipId },
+    };
+  }
+
+  const newTrackId = findClipInTracks(pasted.tracks, pasted.firstClipId)?.track
+    .id;
+  return applyTracks(
+    batch,
+    pasted.tracks,
+    `Duplicated ${resolved.clipId} at ${Math.round(atMs)}ms`,
+    {
+      clipId: pasted.firstClipId,
+      sourceClipId: resolved.clipId,
+      trackId: newTrackId,
+      startMs: atMs,
+    },
+  );
+}
+
+function executeDeleteTrack(
+  input: Record<string, unknown>,
+  batch: MutationBatch,
+): ToolResult {
+  const trackId = typeof input.trackId === "string" ? input.trackId : "";
+  if (!trackId) {
+    return {
+      ok: false,
+      summary: "trackId is required for deleteTrack",
+      data: { error: "missing_trackId" },
+    };
+  }
+  const track = batch.tracks.find((t) => t.id === trackId);
+  if (!track) {
+    return {
+      ok: false,
+      summary: `Track not found: ${trackId}`,
+      data: { error: "track_not_found", trackId },
+    };
+  }
+  if (track.locked) {
+    return {
+      ok: false,
+      summary: `Track is locked (${trackId})`,
+      data: { error: "track_locked", trackId },
+    };
+  }
+
+  const clipCount = track.clips.length;
+  if (clipCount > 0 && input.force !== true) {
+    return {
+      ok: false,
+      summary: `Track ${trackId} has ${clipCount} clip(s); pass force:true to delete it with its clips`,
+      data: { error: "track_not_empty", trackId, clipCount },
+    };
+  }
+
+  // Remove clips first (clearing dangling links on partners), then the lane.
+  const removedIds = new Set(track.clips.map((c) => c.id));
+  let tracks = batch.tracks.map((t) => {
+    if (t.id === trackId) return { ...t, clips: [] as Clip[] };
+    if (!t.clips.some((c) => c.linkedClipId && removedIds.has(c.linkedClipId))) {
+      return t;
+    }
+    return {
+      ...t,
+      clips: t.clips.map((c) =>
+        c.linkedClipId && removedIds.has(c.linkedClipId)
+          ? { ...c, linkedClipId: undefined }
+          : c,
+      ),
+    };
+  });
+  // Filter by id (don't let prune's "keep one empty lane" rule resurrect it).
+  tracks = tracks.filter((t) => t.id !== trackId);
+  tracks = pruneEmptyTracks(tracks);
+
+  return applyTracks(
+    batch,
+    tracks,
+    clipCount > 0
+      ? `Deleted track ${trackId} and ${clipCount} clip(s)`
+      : `Deleted track ${trackId}`,
+    { trackId, deletedClipCount: clipCount },
   );
 }
 
@@ -757,30 +1104,40 @@ function executeTrackStructure(
   };
 }
 
-export async function executeTimelineEdit(
+async function executeSingleTimelineAction(
   input: Record<string, unknown>,
   batch: MutationBatch,
+  defaults: TimelineEditOptions,
 ): Promise<ToolResult> {
+  const options = parseEditOptions(input, defaults);
+  if (isToolResult(options)) return options;
+
   const action = typeof input.action === "string" ? input.action : "";
   switch (action) {
     case "move":
-      return executeMove(input, batch);
+      return executeMove(input, batch, options);
     case "trim":
       return executeTrim(input, batch);
     case "split":
       return executeSplit(input, batch);
     case "delete":
       return executeDelete(input, batch);
+    case "duplicateClip":
+      return executeDuplicateClip(input, batch);
     case "insertText":
       return executeInsertText(input, batch);
     case "insertSticker":
       return executeInsertSticker(input, batch);
     case "insertMedia":
-      return executeInsertMedia(input, batch);
+      return executeInsertMedia(input, batch, options);
+    case "insertCanvas":
+      return executeInsertCanvas(input, batch, options);
     case "addTrack":
       return executeTrackStructure({ ...input, action: "add" }, batch);
     case "reorderTrack":
       return executeTrackStructure({ ...input, action: "reorder" }, batch);
+    case "deleteTrack":
+      return executeDeleteTrack(input, batch);
     default:
       return {
         ok: false,
@@ -788,4 +1145,87 @@ export async function executeTimelineEdit(
         data: { error: "unknown_action", action, hint: "timeline.move" },
       };
   }
+}
+
+/**
+ * Accepts either a legacy single `{ action, ... }` or a batch
+ * `{ ops: [{ action, ... }, ...], collision?, snap? }`. Top-level collision/snap
+ * are the defaults for every op (an op may override). Ops run sequentially on
+ * the same batch; on the first failure the batch is rolled back to its state
+ * before this call (callers commit dirty batches even when ok=false) and that
+ * failure is returned.
+ */
+export async function executeTimelineEdit(
+  input: Record<string, unknown>,
+  batch: MutationBatch,
+): Promise<ToolResult> {
+  if (input.ops === undefined) {
+    return executeSingleTimelineAction(input, batch, DEFAULT_EDIT_OPTIONS);
+  }
+
+  if (!Array.isArray(input.ops) || input.ops.length === 0) {
+    return {
+      ok: false,
+      summary: "ops must be a non-empty array of { action, ... }",
+      data: { error: "invalid_ops" },
+    };
+  }
+  const defaults = parseEditOptions(input);
+  if (isToolResult(defaults)) return defaults;
+
+  const ops = input.ops as unknown[];
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    if (!op || typeof op !== "object" || Array.isArray(op)) {
+      return {
+        ok: false,
+        summary: `ops[${i}] must be an object with an action`,
+        data: { error: "invalid_ops", index: i },
+      };
+    }
+  }
+
+  const snapshot = {
+    tracks: batch.tracks,
+    labelCount: batch.labels.length,
+    dirty: batch.dirty,
+  };
+  const results: Array<{ index: number; action: string; summary: string; data: unknown }> = [];
+
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i] as Record<string, unknown>;
+    const result = await executeSingleTimelineAction(op, batch, defaults);
+    if (!result.ok) {
+      batch.tracks = snapshot.tracks;
+      batch.labels.length = snapshot.labelCount;
+      batch.dirty = snapshot.dirty;
+      const baseData =
+        result.data && typeof result.data === "object" && !Array.isArray(result.data)
+          ? (result.data as Record<string, unknown>)
+          : { detail: result.data };
+      return {
+        ...result,
+        summary: `ops[${i}] (${String(op.action)}) failed: ${result.summary}`,
+        data: {
+          ...baseData,
+          failedOpIndex: i,
+          rolledBack: true,
+        },
+        mutated: false,
+      };
+    }
+    results.push({
+      index: i,
+      action: String(op.action),
+      summary: result.summary,
+      data: result.data,
+    });
+  }
+
+  return {
+    ok: true,
+    summary: `Applied ${ops.length} timeline op(s)`,
+    data: { ok: true, results },
+    mutated: true,
+  };
 }

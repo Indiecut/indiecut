@@ -6,6 +6,7 @@ import {
   TransitionInspectorPanel,
 } from "../inspector/FxPanels";
 import { CaptionBasicPanel } from "../inspector/CaptionBasicPanel";
+import { CanvasClipPanel } from "../inspector/CanvasClipPanel";
 import { StickerBasicPanel } from "../inspector/StickerBasicPanel";
 import { TextBasicPanel } from "../inspector/TextBasicPanel";
 import { VideoBasicPanel } from "../inspector/VideoBasicPanel";
@@ -136,6 +137,21 @@ export function InspectorPanel() {
     if (clip.kind === "sticker") {
       return (
         <StickerInspector clip={clip} track={track} />
+      );
+    }
+
+    if (clip.kind === "canvas") {
+      return (
+        <div className="inspector-panel">
+          <div className="inspector-panel__header">
+            <h2 className="inspector-panel__title">
+              {clip.canvas?.name?.trim() || "Canvas Overlay"}
+            </h2>
+          </div>
+          <div className="inspector-panel__body inspector-panel__body--flush">
+            <CanvasClipPanel clip={clip} track={track} />
+          </div>
+        </div>
       );
     }
 

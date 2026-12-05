@@ -179,6 +179,17 @@
   gap: 7px;
 }
 
+.ai-settings-panel__field--row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ai-settings-panel__field--row .ai-settings-panel__label {
+  margin: 0;
+}
+
 .ai-settings-panel__label {
   font-size: 12px;
   font-weight: 500;

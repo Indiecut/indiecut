@@ -53,6 +53,10 @@ function emptyFilterTrack(trackId?: string): Track {
   return emptyTrack("filter", trackId);
 }
 
+function emptyCanvasTrack(trackId?: string): Track {
+  return emptyTrack("canvas", trackId);
+}
+
 export type CreatableTrackType =
   | "overlay"
   | "audio"
@@ -60,6 +64,7 @@ export type CreatableTrackType =
   | "text"
   | "caption"
   | "sticker"
+  | "canvas"
   | "effect"
   | "filter";
 
@@ -73,6 +78,7 @@ export function createEmptyTrack(
   if (type === "text") return emptyTextTrack(trackId);
   if (type === "caption") return emptyCaptionTrack(trackId);
   if (type === "sticker") return emptyStickerTrack(trackId);
+  if (type === "canvas") return emptyCanvasTrack(trackId);
   if (type === "effect") return emptyEffectTrack(trackId);
   if (type === "filter") return emptyFilterTrack(trackId);
   return emptyVideoTrack(trackId);

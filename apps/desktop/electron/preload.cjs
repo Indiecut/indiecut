@@ -78,5 +78,18 @@ contextBridge.exposeInMainWorld("indiecut", {
         ipcRenderer.removeListener("window:fullscreen-changed", handler);
     },
   },
+  mcp: {
+    getStatus: () => ipcRenderer.invoke("mcp:getStatus"),
+    setEnabled: (enabled) => ipcRenderer.invoke("mcp:setEnabled", enabled),
+    setPort: (port) => ipcRenderer.invoke("mcp:setPort", port),
+    regenerateToken: () => ipcRenderer.invoke("mcp:regenerateToken"),
+    announceTools: (tools) => ipcRenderer.invoke("mcp:announceTools", tools),
+    sendResult: (payload) => ipcRenderer.invoke("mcp:invokeResult", payload),
+    onInvoke: (listener) => {
+      const handler = (_event, payload) => listener(payload);
+      ipcRenderer.on("mcp:invoke", handler);
+      return () => ipcRenderer.removeListener("mcp:invoke", handler);
+    },
+  },
   getPathForFile: (file) => webUtils.getPathForFile(file),
 });
