@@ -15,7 +15,10 @@ import {
   resolveCaptionTextAtLocalMs,
 } from "../ai/captions/resolveCaptionText";
 import { ensureTextFontsLoaded } from "../fonts/registry";
-import { subscribePreviewTextLayouts } from "./previewWorkerClient";
+import {
+  subscribePreviewAssetSizes,
+  subscribePreviewTextLayouts,
+} from "./previewWorkerClient";
 import {
   contentSizeForClip,
   pickClipAtStagePoint,
@@ -177,6 +180,7 @@ export function PreviewSelectionOverlay({ stageRef }: Props) {
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
   const [fontsEpoch, setFontsEpoch] = useState(0);
   const [textLayoutEpoch, setTextLayoutEpoch] = useState(0);
+  const [assetSizeEpoch, setAssetSizeEpoch] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,6 +194,10 @@ export function PreviewSelectionOverlay({ stageRef }: Props) {
 
   useEffect(() => subscribePreviewTextLayouts(() => {
     setTextLayoutEpoch((n) => n + 1);
+  }), []);
+
+  useEffect(() => subscribePreviewAssetSizes(() => {
+    setAssetSizeEpoch((n) => n + 1);
   }), []);
 
   const dragRef = useRef<DragState | null>(null);
@@ -262,9 +270,11 @@ export function PreviewSelectionOverlay({ stageRef }: Props) {
 
   const contentSize = useMemo(() => {
     if (!overlayClip) return null;
-    // fontsEpoch / textLayoutEpoch invalidate when faces or worker layouts change.
+    // fontsEpoch / textLayoutEpoch / assetSizeEpoch invalidate when worker
+    // layouts or decoded media sizes change.
     void fontsEpoch;
     void textLayoutEpoch;
+    void assetSizeEpoch;
     return contentSizeForClip({
       clip: overlayClip,
       playheadMs,
@@ -282,6 +292,7 @@ export function PreviewSelectionOverlay({ stageRef }: Props) {
     playheadMs,
     fontsEpoch,
     textLayoutEpoch,
+    assetSizeEpoch,
   ]);
 
   const localMs = overlayClip
@@ -300,8 +311,17 @@ export function PreviewSelectionOverlay({ stageRef }: Props) {
       layoutW,
       layoutH,
       localMs,
+      previewFitMode,
     });
-  }, [overlayClip, contentSize, stageSize, layoutW, layoutH, localMs]);
+  }, [
+    overlayClip,
+    contentSize,
+    stageSize,
+    layoutW,
+    layoutH,
+    localMs,
+    previewFitMode,
+  ]);
 
   const applyTransform = useCallback(
     (clip: Clip, next: Partial<ResolvedTransform>) => {

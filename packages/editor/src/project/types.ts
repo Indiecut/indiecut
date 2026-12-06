@@ -600,6 +600,11 @@ export type MediaAssetRef = {
   thumbPath?: string;
   /** Relative: peaks/<id>.json */
   peaksPath?: string;
+  /**
+   * Relative: transcripts/<id>.json — cached word-level STT for this media file.
+   * Cleared / rewritten when the underlying audio is replaced.
+   */
+  transcriptPath?: string;
   importStatus?: MediaImportStatus;
   importError?: string;
   /** User-starred asset; shown under the Favorites media filter. */

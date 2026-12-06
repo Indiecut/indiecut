@@ -234,6 +234,9 @@ export type PreviewWorkerReady = {
 export type PreviewWorkerLoaded = {
   type: "loaded";
   assetId: string;
+  /** Decoded source pixels — used for selection chrome when mediaIndex lacks size. */
+  width?: number;
+  height?: number;
 };
 
 export type PreviewTextLayout = {

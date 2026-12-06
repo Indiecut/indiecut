@@ -3,6 +3,8 @@
  * procedural canvas overlay as `utils`.
  */
 
+export type CanvasImageSourceLike = CanvasImageSource;
+
 export type CanvasRenderUtils = {
   clamp: (v: number, min: number, max: number) => number;
   lerp: (a: number, b: number, t: number) => number;
@@ -21,6 +23,12 @@ export type CanvasRenderUtils = {
     h: number,
     r?: number,
   ) => void;
+  /**
+   * Project media plate for drawImage. Host preloads bitmaps/stills for
+   * mediaIds referenced via params.mediaId(s) or utils.getImage("id") literals.
+   * Returns null when the asset is missing / not yet loaded.
+   */
+  getImage: (mediaId: string) => CanvasImageSourceLike | null;
   /** Seconds since clip start. */
   localT: number;
   /** 0..1 progress through clip. */
@@ -33,6 +41,7 @@ export function createCanvasUtils(base: {
   localT: number;
   progress: number;
   fade: number;
+  images?: ReadonlyMap<string, CanvasImageSourceLike> | null;
 }): CanvasRenderUtils {
   const clamp = (v: number, min: number, max: number) =>
     Math.max(min, Math.min(max, v));
@@ -106,6 +115,12 @@ export function createCanvasUtils(base: {
       ctx.arcTo(x, y + h, x, y, radius);
       ctx.arcTo(x, y, x + w, y, radius);
       ctx.closePath();
+    },
+    getImage(mediaId) {
+      if (!mediaId || typeof mediaId !== "string") return null;
+      const id = mediaId.trim();
+      if (!id || !base.images) return null;
+      return base.images.get(id) ?? null;
     },
     localT: base.localT,
     progress: base.progress,

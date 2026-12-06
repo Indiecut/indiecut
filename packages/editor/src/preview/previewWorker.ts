@@ -46,7 +46,10 @@ import type { ResolvedTransform } from "../engine/animatable";
 import {
   canvasLayerFingerprint,
   canvasLayerToSource,
+  collectCanvasImageMediaIds,
+  resolveCanvasImageSourceMs,
 } from "../canvas/canvasLayerSource";
+import type { CanvasImageSourceLike } from "../canvas/canvasUtils";
 import { ensureTextFontsLoaded } from "../fonts/registry";
 import type { BlendMode, TextProps } from "../project/types";
 import type {
@@ -207,6 +210,8 @@ async function handleLoad(msg: Extract<PreviewWorkerRequest, { type: "load" }>) 
   }
 
   try {
+    let loadedW: number | undefined;
+    let loadedH: number | undefined;
     if (msg.kind === "image") {
       let bitmap: ImageBitmap;
       if (msg.bitmap) {
@@ -220,6 +225,8 @@ async function handleLoad(msg: Extract<PreviewWorkerRequest, { type: "load" }>) 
         throw new Error("Image load missing bitmap and buffer");
       }
       assets.set(msg.assetId, { kind: "image", bitmap });
+      loadedW = bitmap.width;
+      loadedH = bitmap.height;
     } else {
       if (!msg.buffer) throw new Error("Video load missing buffer");
       const blob = new Blob([msg.buffer], {
@@ -241,10 +248,21 @@ async function handleLoad(msg: Extract<PreviewWorkerRequest, { type: "load" }>) 
         sink,
         lastFrameIndex: -1,
       });
+      try {
+        loadedW = await track.getDisplayWidth();
+        loadedH = await track.getDisplayHeight();
+      } catch {
+        /* optional — selection can fall back to mediaIndex */
+      }
     }
     // Asset content changed — never skip the next identical seek fingerprint.
     lastDrawKey = "";
-    post({ type: "loaded", assetId: msg.assetId });
+    post({
+      type: "loaded",
+      assetId: msg.assetId,
+      width: loadedW,
+      height: loadedH,
+    });
   } catch (err) {
     post({
       type: "failure",
@@ -652,6 +670,58 @@ async function decodeVideoLayer(
   );
 }
 
+/** Resolve utils.getImage plates from already-loaded preview assets. */
+async function resolveCanvasImages(
+  layer: PreviewSeekLayer,
+  fps: number,
+  gen: number,
+): Promise<Map<string, CanvasImageSourceLike>> {
+  const map = new Map<string, CanvasImageSourceLike>();
+  if (!layer.canvas) return map;
+  const ids = collectCanvasImageMediaIds(layer.canvas.code, layer.canvas.params);
+  if (ids.length === 0) return map;
+  const sourceMs = resolveCanvasImageSourceMs(
+    layer.canvas.params,
+    layer.localMs ?? 0,
+  );
+  for (const mediaId of ids) {
+    if (gen !== seekGeneration) break;
+    const entry = assets.get(mediaId);
+    if (!entry) {
+      // Soft miss — program should null-check getImage. Invalidate draw skip
+      // so a later seek after load can pick the bitmap up.
+      lastDrawKey = "";
+      continue;
+    }
+    if (entry.kind === "image") {
+      map.set(mediaId, entry.bitmap);
+      continue;
+    }
+    try {
+      const timestampSec = Math.max(0, sourceMs / 1000);
+      const wrapped = await entry.sink.getCanvas(timestampSec);
+      if (gen !== seekGeneration || !wrapped) continue;
+      map.set(mediaId, wrapped.canvas);
+      entry.lastFrameIndex = Math.floor((sourceMs / 1000) * fps);
+    } catch (err) {
+      console.warn("Preview worker: canvas getImage video sample failed", mediaId, err);
+    }
+  }
+  return map;
+}
+
+async function canvasLayerToSourceWithImages(
+  layer: PreviewSeekLayer,
+  layoutWidth: number,
+  layoutHeight: number,
+  fps: number,
+  gen: number,
+): Promise<CompositorLayerSource | null> {
+  const images = await resolveCanvasImages(layer, fps, gen);
+  if (gen !== seekGeneration) return null;
+  return canvasLayerToSource(layer, layoutWidth, layoutHeight, images);
+}
+
 async function decodeMediaLayer(
   layer: PreviewSeekLayer,
   fps: number,
@@ -847,7 +917,13 @@ async function handleSeek(msg: Extract<PreviewWorkerRequest, { type: "seek" }>) 
       }
 
       if (layer.canvas) {
-        const canvasLayer = canvasLayerToSource(layer, layoutWidth, layoutHeight);
+        const canvasLayer = await canvasLayerToSourceWithImages(
+          layer,
+          layoutWidth,
+          layoutHeight,
+          fps,
+          gen,
+        );
         if (canvasLayer) composed.push(canvasLayer);
         continue;
       }

@@ -73,7 +73,8 @@ registerCapability({
   id: "skill.voice.generate",
   domain: "skill.voice",
   title: "Generate voiceover",
-  summary: "ElevenLabs TTS → import audio clip on timeline",
+  summary:
+    "ElevenLabs TTS → import audio; word timestamps via STT (cached on media; alignWords default true; does not auto-create captions)",
   verbs: ["skill"],
   targets: ["media", "timeline"],
   risk: "skill",
@@ -84,6 +85,8 @@ registerCapability({
     voiceId: z.string().optional(),
     startMs: z.number().optional(),
     trackId: z.string().optional(),
+    /** Run STT after TTS and persist words on the media (default true). */
+    alignWords: z.boolean().optional(),
   }),
 });
 

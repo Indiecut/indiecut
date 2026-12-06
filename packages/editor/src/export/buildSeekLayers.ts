@@ -1,3 +1,4 @@
+import { collectCanvasImageMediaIds } from "../canvas/canvasImageMedia";
 import { resolvePreviewLayers } from "../compositor/resolvePreviewClip";
 import { evaluateFilterStrength } from "../engine/animatable";
 import { resolveFrameMode } from "../engine/speedRemap";
@@ -397,6 +398,24 @@ export async function collectExportAssets(
             source: "media",
             mediaId: asset.id,
           });
+        }
+      }
+      if (clip.kind === "canvas" && clip.canvas) {
+        for (const mediaId of collectCanvasImageMediaIds(
+          clip.canvas.code,
+          clip.canvas.params,
+        )) {
+          if (needs.has(mediaId)) continue;
+          const asset = project.mediaIndex.find((m) => m.id === mediaId);
+          if (!asset) continue;
+          if (asset.kind === "video" || asset.kind === "image") {
+            needs.set(asset.id, {
+              assetId: asset.id,
+              kind: asset.kind,
+              source: "media",
+              mediaId: asset.id,
+            });
+          }
         }
       }
     }

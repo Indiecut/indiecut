@@ -13,6 +13,10 @@ const SCRUB_THROTTLE_MS = 50;
 let textLayoutsByKey = new Map<string, { width: number; height: number }>();
 const textLayoutListeners = new Set<() => void>();
 
+/** Decoded media pixel sizes from the preview worker (source aspect). */
+let assetSizesById = new Map<string, { width: number; height: number }>();
+const assetSizeListeners = new Set<() => void>();
+
 function setTextLayouts(layouts: PreviewTextLayout[] | undefined) {
   const next = new Map<string, { width: number; height: number }>();
   for (const row of layouts ?? []) {
@@ -21,6 +25,22 @@ function setTextLayouts(layouts: PreviewTextLayout[] | undefined) {
   }
   textLayoutsByKey = next;
   for (const listener of textLayoutListeners) listener();
+}
+
+function setPreviewAssetSize(
+  assetId: string,
+  width: number | undefined,
+  height: number | undefined,
+) {
+  if (
+    typeof width === "number" &&
+    width > 0 &&
+    typeof height === "number" &&
+    height > 0
+  ) {
+    assetSizesById.set(assetId, { width, height });
+    for (const listener of assetSizeListeners) listener();
+  }
 }
 
 /** Logical blit size for a text layer key (`clipId` or `clipId:cueId`). */
@@ -34,6 +54,20 @@ export function subscribePreviewTextLayouts(listener: () => void): () => void {
   textLayoutListeners.add(listener);
   return () => {
     textLayoutListeners.delete(listener);
+  };
+}
+
+/** Decoded source size for a loaded preview asset (image/video). */
+export function getPreviewAssetSize(
+  assetId: string,
+): { width: number; height: number } | null {
+  return assetSizesById.get(assetId) ?? null;
+}
+
+export function subscribePreviewAssetSizes(listener: () => void): () => void {
+  assetSizeListeners.add(listener);
+  return () => {
+    assetSizeListeners.delete(listener);
   };
 }
 
@@ -241,6 +275,7 @@ export async function loadPreviewAsset(args: {
         w.removeEventListener("message", onMessage);
         loadedAssets.add(assetId);
         loadingAssets.delete(assetId);
+        setPreviewAssetSize(assetId, msg.width, msg.height);
         resolve();
       } else if (msg.type === "failure" && msg.assetId === assetId) {
         w.removeEventListener("message", onMessage);
@@ -272,6 +307,7 @@ export async function loadPreviewAsset(args: {
 export function unloadPreviewAsset(assetId: string): void {
   loadedAssets.delete(assetId);
   loadingAssets.delete(assetId);
+  assetSizesById.delete(assetId);
   post({ type: "unload", assetId });
 }
 
@@ -470,6 +506,7 @@ export function disposePreviewWorker(): void {
   seekInFlightId = 0;
   loadedAssets.clear();
   loadingAssets.clear();
+  assetSizesById.clear();
   ready = false;
   transferred = false;
   if (worker) {

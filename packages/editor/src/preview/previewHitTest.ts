@@ -28,7 +28,10 @@ import type {
   Track,
 } from "../project/types";
 import { findClip } from "../store/editorStore";
-import { getPreviewTextLayout } from "./previewWorkerClient";
+import {
+  getPreviewAssetSize,
+  getPreviewTextLayout,
+} from "./previewWorkerClient";
 
 const STICKER_NATIVE = 256;
 
@@ -140,19 +143,31 @@ export function contentSizeForClip(
 
   if (clip.kind === "video" || clip.kind === "image") {
     const media = mediaIndex.find((m) => m.id === clip.mediaId);
-    const rawW = media?.width && media.width > 0 ? media.width : layoutW;
-    const rawH = media?.height && media.height > 0 ? media.height : layoutH;
-    const eff = effectiveSourceSize(rawW, rawH, clip.crop);
-    const fit = previewFitMode === "full" ? "cover" : "contain";
-    const fitted = computeFittedRect(
-      eff.width,
-      eff.height,
-      layoutW,
-      layoutH,
-      fit,
-    );
-    if (!fitted) return { width: layoutW, height: layoutH };
-    return { width: fitted.drawW, height: fitted.drawH };
+    const decoded =
+      clip.mediaId != null ? getPreviewAssetSize(clip.mediaId) : null;
+    // Prefer probed mediaIndex size; fall back to decoded bitmap/track size.
+    // Never fall back to the project frame — that forces a false full-canvas
+    // selection box when the asset aspect differs (e.g. 16:9 still in 9:16).
+    const rawW =
+      media?.width && media.width > 0
+        ? media.width
+        : decoded?.width && decoded.width > 0
+          ? decoded.width
+          : 0;
+    const rawH =
+      media?.height && media.height > 0
+        ? media.height
+        : decoded?.height && decoded.height > 0
+          ? decoded.height
+          : 0;
+    if (rawW < 1 || rawH < 1) return null;
+    // Intrinsic source size — stageGeometry fits this into the stage (same as
+    // the compositor), so the box hugs the picture even when layout aspect
+    // briefly disagrees with the preview stage.
+    void previewFitMode;
+    void layoutW;
+    void layoutH;
+    return effectiveSourceSize(rawW, rawH, clip.crop);
   }
 
   return null;
@@ -166,6 +181,8 @@ export type StageGeometryArgs = {
   layoutW: number;
   layoutH: number;
   localMs: number;
+  /** Required for video/image — matches compositor contain/cover into stage. */
+  previewFitMode?: "fit" | "full";
 };
 
 export function stageGeometryForClip(
@@ -179,6 +196,7 @@ export function stageGeometryForClip(
     layoutW,
     layoutH,
     localMs,
+    previewFitMode = "fit",
   } = args;
   if (stageW < 2 || stageH < 2) return null;
 
@@ -199,8 +217,27 @@ export function stageGeometryForClip(
   const sy = stageH / Math.max(1, layoutH);
   const scaleX = t.uniformScale !== false ? t.scaleX : t.scaleX;
   const scaleY = t.uniformScale !== false ? t.scaleX : t.scaleY;
-  const boxW = contentSize.width * scaleX * sx;
-  const boxH = contentSize.height * scaleY * sy;
+
+  let boxW: number;
+  let boxH: number;
+  if (clip.kind === "video" || clip.kind === "image") {
+    // Same model as compositor frame placement: fit source → stage, then scale.
+    const fit = previewFitMode === "full" ? "cover" : "contain";
+    const fitted = computeFittedRect(
+      contentSize.width,
+      contentSize.height,
+      stageW,
+      stageH,
+      fit,
+    );
+    if (!fitted) return null;
+    boxW = fitted.drawW * scaleX;
+    boxH = fitted.drawH * scaleY;
+  } else {
+    boxW = contentSize.width * scaleX * sx;
+    boxH = contentSize.height * scaleY * sy;
+  }
+
   const centerX = stageW / 2 + resolved.x * sx;
   const centerY = stageH / 2 + resolved.y * sy;
   return {
@@ -299,6 +336,7 @@ function hitTestLayerClip(args: LayerHitArgs): PickResult | null {
     layoutW,
     layoutH,
     localMs,
+    previewFitMode,
   });
   if (!geo) return null;
 

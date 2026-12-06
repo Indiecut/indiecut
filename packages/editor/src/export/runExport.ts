@@ -1,4 +1,5 @@
 import { timelineDurationMs } from "../engine/time";
+import { alignProjectSizeToAspect } from "../project/resolveProjectCanvas";
 import type { ProjectDocument } from "../project/types";
 import { planExportAudio } from "./exportAudio";
 import { exportAudioOnlyFile } from "./exportAudioOnly";
@@ -247,7 +248,7 @@ async function pathExists(path: string): Promise<boolean> {
  */
 export async function runExport(args: RunExportArgs): Promise<RunExportResult> {
   const {
-    project,
+    project: projectIn,
     settings,
     signal,
     onProgress,
@@ -265,7 +266,13 @@ export async function runExport(args: RunExportArgs): Promise<RunExportResult> {
     throw new Error("Choose an export destination folder");
   }
 
-  const profile = resolveExportProfile(settings);
+  // Keep composition size on the active aspect (e.g. 9:16 → 1080×1920) so
+  // encode buffer + layout coords match what the preview shows.
+  const project: ProjectDocument = {
+    ...projectIn,
+    ...alignProjectSizeToAspect(projectIn),
+  };
+  const profile = resolveExportProfile(settings, project);
   const durationMs = timelineDurationMs(project.tracks);
   if (durationMs <= 0) {
     throw new Error("Timeline is empty — add clips before exporting");

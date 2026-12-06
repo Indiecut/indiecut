@@ -23,6 +23,12 @@ Procedural Canvas2D overlay clip (kind=canvas).
 
 ## Render contract
 code is BODY ONLY. Use utils.rand/noise (never Math.random). Transparent overlays only.
+
+## Project media plates
+- \`utils.getImage(mediaId)\` → CanvasImageSource or null (null-check before drawImage).
+- Declare ids via \`canvas.params.mediaId\` / \`mediaIds\` (comma-separated) and/or string literals in getImage("…").
+- Optional \`canvas.params.mediaAtMs\` — source time for video stills (default: clip local ms).
+- Host preloads those assets for preview + export.
 `,
 );
 
@@ -31,7 +37,7 @@ registerCapability({
   domain: "clip",
   title: "Canvas overlay",
   summary:
-    "Procedural canvas overlay params/code; generate via skill canvas.generate",
+    "Procedural canvas overlay params/code; utils.getImage(mediaId) for project media; generate via skill canvas.generate",
   verbs: ["inspect", "patch"],
   targets: ["clip"],
   risk: "safe",
@@ -46,12 +52,16 @@ registerCapability({
         speed: z.number().optional(),
         intensity: z.number().optional(),
         scale: z.number().optional(),
+        mediaId: z.string().optional(),
+        mediaIds: z.string().optional(),
+        mediaAtMs: z.number().optional(),
       })
       .optional(),
   }),
   recipeRef: "clip-canvas.md",
   constraints: [
     "Paths: canvas.params.*, canvas.code, canvas.name, canvas.category",
+    "utils.getImage(mediaId) draws project image/video stills; set params.mediaId or mediaIds; null-check result",
     "inspect(kind=clip|selection) includes canvas.code for surgical edits; skim does not",
     "Prefer skill_run for generating new overlays; use document_patch canvas.code for small edits",
   ],

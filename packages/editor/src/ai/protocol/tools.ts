@@ -20,12 +20,17 @@ const AUDIO_ANALYZE_SCHEMA = {
       type: "string",
       enum: ["silence", "loudness", "beats", "words"],
       description:
-        "silence ranges | loudness (approx LUFS/peak) | beats/onsets | word-level STT",
+        "silence ranges | loudness (approx LUFS/peak) | beats/onsets | word-level STT (persisted on media until audio changes)",
     },
     mediaId: { type: "string" },
     clipId: { type: "string" },
     startMs: { type: "number" },
     endMs: { type: "number" },
+    force: {
+      type: "boolean",
+      description:
+        "For mode=words: re-run STT and overwrite the saved transcript (default false)",
+    },
   },
   required: ["mode"],
   additionalProperties: false,
@@ -376,7 +381,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "audio_analyze",
       description:
-        "READ audio for editing: silence ranges, loudness, beat/onset markers, or word-level timestamps (STT). Pass mediaId or clipId. Optional startMs/endMs.",
+        "READ audio for editing: silence ranges, loudness, beat/onset markers, or word-level timestamps (STT via ElevenLabs when configured). mode=words persists a transcript on the media asset and reuses it until the audio changes; pass force:true to refresh. Pass mediaId or clipId. Optional startMs/endMs. With clipId, also returns sequenceWords (timeline-absolute).",
       input_schema: AUDIO_ANALYZE_SCHEMA,
       mutates: false,
       handler: (input, ctx) => executeAudioAnalyze(input, ctx.signal),

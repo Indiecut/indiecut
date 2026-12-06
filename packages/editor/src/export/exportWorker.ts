@@ -13,7 +13,12 @@ import {
   Quality,
   StreamTarget,
 } from "mediabunny";
-import { canvasLayerToSource } from "../canvas/canvasLayerSource";
+import {
+  canvasLayerToSource,
+  collectCanvasImageMediaIds,
+  resolveCanvasImageSourceMs,
+} from "../canvas/canvasLayerSource";
+import type { CanvasImageSourceLike } from "../canvas/canvasUtils";
 import { applyCropToCanvas } from "../compositor/crop";
 import { draw } from "../compositor/draw";
 import {
@@ -763,6 +768,52 @@ async function decodeVideoLayer(
   );
 }
 
+async function resolveCanvasImages(
+  layer: PreviewSeekLayer,
+  fps: number,
+  gen: number,
+): Promise<Map<string, CanvasImageSourceLike>> {
+  const map = new Map<string, CanvasImageSourceLike>();
+  if (!layer.canvas) return map;
+  const ids = collectCanvasImageMediaIds(layer.canvas.code, layer.canvas.params);
+  if (ids.length === 0) return map;
+  const sourceMs = resolveCanvasImageSourceMs(
+    layer.canvas.params,
+    layer.localMs ?? 0,
+  );
+  for (const mediaId of ids) {
+    if (gen !== seekGeneration) break;
+    const entry = assets.get(mediaId);
+    if (!entry) continue;
+    if (entry.kind === "image") {
+      map.set(mediaId, entry.bitmap);
+      continue;
+    }
+    try {
+      const timestampSec = Math.max(0, sourceMs / 1000);
+      const canvas = await entry.cursor.get(timestampSec);
+      if (gen !== seekGeneration || !canvas) continue;
+      map.set(mediaId, canvas);
+      entry.lastFrameIndex = Math.floor((sourceMs / 1000) * fps);
+    } catch (err) {
+      console.warn("Export worker: canvas getImage video sample failed", mediaId, err);
+    }
+  }
+  return map;
+}
+
+async function canvasLayerToSourceWithImages(
+  layer: PreviewSeekLayer,
+  layoutWidth: number,
+  layoutHeight: number,
+  fps: number,
+  gen: number,
+): Promise<CompositorLayerSource | null> {
+  const images = await resolveCanvasImages(layer, fps, gen);
+  if (gen !== seekGeneration) return null;
+  return canvasLayerToSource(layer, layoutWidth, layoutHeight, images);
+}
+
 async function decodeMediaLayer(
   layer: PreviewSeekLayer,
   fps: number,
@@ -931,7 +982,13 @@ async function drawExportFrame(
     }
 
     if (layer.canvas) {
-      const canvasLayer = canvasLayerToSource(layer, layoutWidth, layoutHeight);
+      const canvasLayer = await canvasLayerToSourceWithImages(
+        layer,
+        layoutWidth,
+        layoutHeight,
+        fps,
+        gen,
+      );
       if (canvasLayer) composed.push(canvasLayer);
       continue;
     }

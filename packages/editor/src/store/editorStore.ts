@@ -34,6 +34,10 @@ import type { ExportProgress, ExportSettings } from "../export/types";
 import { isCloudAiAvailable } from "../ai/isCloudAiAvailable";
 import { saveChatUiPrefs } from "../prefs/appPrefs";
 import { createEmptyProject } from "../project/createProject";
+import {
+  alignProjectSizeToAspect,
+  normalizeProjectSize,
+} from "../project/resolveProjectCanvas";
 import type {
   AssetTab,
   Clip,
@@ -418,9 +422,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   history: createHistoryState(),
   clipboard: [],
 
-  setProject: (project) =>
+  setProject: (project) => {
+    const aligned = alignProjectSizeToAspect(project);
     set({
-      project: touch(project),
+      project: touch({ ...project, ...aligned }),
       history: clearHistory(),
       selectedClipId: null,
       selectedClipIds: [],
@@ -439,14 +444,32 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       keyframeDrawerMode: "dope",
       focusedAnimatablePath: null,
       cropDialogOpen: false,
-    }),
+    });
+  },
 
   patchProject: (partial) => {
     const { project } = get();
+    const sizeTouched =
+      partial.aspectRatio !== undefined ||
+      partial.width !== undefined ||
+      partial.height !== undefined ||
+      partial.resolutionMode !== undefined;
+    const normalized = sizeTouched
+      ? normalizeProjectSize(
+          {
+            aspectRatio: partial.aspectRatio,
+            width: partial.width,
+            height: partial.height,
+            resolutionMode: partial.resolutionMode,
+          },
+          project,
+        )
+      : null;
     set({
       project: touch({
         ...project,
         ...partial,
+        ...(normalized ?? {}),
         version: partial.version ?? project.version,
         tracks: partial.tracks ?? project.tracks,
         mediaIndex: partial.mediaIndex ?? project.mediaIndex,

@@ -12,6 +12,10 @@ export function peaksRelPath(assetId: string): string {
   return `peaks/${assetId}.json`;
 }
 
+export function transcriptRelPath(assetId: string): string {
+  return `transcripts/${assetId}.json`;
+}
+
 export function fileBaseName(filePath: string): string {
   const base = filePath.split(/[/\\]/).pop() ?? "media";
   return base || "media";

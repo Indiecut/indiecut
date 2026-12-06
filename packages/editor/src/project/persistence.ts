@@ -355,6 +355,8 @@ function parseMediaAsset(raw: unknown): MediaAssetRef | null {
     proxyPath: typeof raw.proxyPath === "string" ? raw.proxyPath : undefined,
     thumbPath: typeof raw.thumbPath === "string" ? raw.thumbPath : undefined,
     peaksPath: typeof raw.peaksPath === "string" ? raw.peaksPath : undefined,
+    transcriptPath:
+      typeof raw.transcriptPath === "string" ? raw.transcriptPath : undefined,
     importStatus,
     importError:
       typeof raw.importError === "string" ? raw.importError : undefined,

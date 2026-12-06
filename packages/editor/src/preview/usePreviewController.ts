@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { collectCanvasImageMediaIds } from "../canvas/canvasImageMedia";
 import {
   resolveAudibleClips,
   resolvePreviewLayers,
@@ -37,6 +38,7 @@ import type {
 import {
   clearPreviewStage,
   disposePreviewWorker,
+  getPreviewAssetSize,
   initPreviewWorker,
   isPreviewAssetLoaded,
   isPreviewLutLoaded,
@@ -203,6 +205,7 @@ export function usePreviewController(canvasHostRef: {
   const isScrubbing = useEditorStore((s) => s.isScrubbing);
   const setPlayheadMs = useEditorStore((s) => s.setPlayheadMs);
   const setPlaying = useEditorStore((s) => s.setPlaying);
+  const patchMediaAsset = useEditorStore((s) => s.patchMediaAsset);
 
   // Create canvas + transfer OffscreenCanvas once.
   useEffect(() => {
@@ -384,6 +387,19 @@ export function usePreviewController(canvasHostRef: {
             mimeHint: mimeForAsset(asset),
           });
           loadedAssetSourceRef.current.set(asset.id, sourceKey);
+          // Backfill missing mediaIndex size from decoded pixels so selection
+          // chrome matches the real asset aspect (not the project frame).
+          const decoded = getPreviewAssetSize(asset.id);
+          if (
+            decoded &&
+            (!(asset.width && asset.width > 0) ||
+              !(asset.height && asset.height > 0))
+          ) {
+            patchMediaAsset(asset.id, {
+              width: decoded.width,
+              height: decoded.height,
+            });
+          }
         };
 
         for (const layer of layers) {
@@ -423,6 +439,17 @@ export function usePreviewController(canvasHostRef: {
               bitmap,
             });
             if (gen !== loadGenRef.current) return;
+            continue;
+          }
+
+          if (layer.kind === "canvas" && layer.clip.canvas) {
+            for (const mediaId of collectCanvasImageMediaIds(
+              layer.clip.canvas.code,
+              layer.clip.canvas.params,
+            )) {
+              await ensureMediaLoaded(mediaId);
+              if (gen !== loadGenRef.current) return;
+            }
             continue;
           }
 
@@ -682,6 +709,7 @@ export function usePreviewController(canvasHostRef: {
     isScrubbing,
     previewFitMode,
     isPlaying,
+    patchMediaAsset,
   ]);
 
   // Preview audio — same clock as playhead.

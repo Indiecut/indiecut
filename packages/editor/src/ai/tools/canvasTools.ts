@@ -32,11 +32,12 @@ CRITICAL RULES FOR CODE:
 2. NEVER fill the entire canvas with an opaque solid background — underlying video must show through.
 3. Positions/sizes/fonts must be responsive to w and h.
 4. Animations must be deterministic using t, utils.localT, utils.progress, utils.fade.
-5. Respect params: p.text, p.color, p.speed, p.intensity, p.scale.
-6. Available utils: clamp, lerp, easeOutCubic, easeInOutCubic, easeOutBack, rand(seed), noise(x,y), beat(t,bpm), hexToRgba(hex,a), roundRect(ctx,x,y,w,h,r), localT, progress, fade.
-7. Always ctx.save()/ctx.restore(). No Math.random, no fetch, no external URLs, no document/window.
-8. Multiply globalAlpha by utils.fade for clip edge fades.
-9. For remix: apply the user's change; keep unrelated drawing code intact.`;
+5. Respect params: p.text, p.color, p.speed, p.intensity, p.scale. For media plates also set p.mediaId or p.mediaIds (comma-separated) when using utils.getImage.
+6. Available utils: clamp, lerp, easeOutCubic, easeInOutCubic, easeOutBack, rand(seed), noise(x,y), beat(t,bpm), hexToRgba(hex,a), roundRect(ctx,x,y,w,h,r), getImage(mediaId), localT, progress, fade.
+7. utils.getImage(mediaId) returns a CanvasImageSource or null — always null-check before ctx.drawImage. Prefer getImage(p.mediaId) after setting params, or getImage("media_…") literals. Optional p.mediaAtMs for video still time.
+8. Always ctx.save()/ctx.restore(). No Math.random, no fetch, no external URLs, no document/window.
+9. Multiply globalAlpha by utils.fade for clip edge fades.
+10. For remix: apply the user's change; keep unrelated drawing code intact.`;
 
 type CanvasJson = {
   name?: string;

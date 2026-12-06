@@ -4,6 +4,7 @@ import type {
   ImportMaterialMode,
   ResolutionMode,
 } from "../project/types";
+import { sizeForAspectAndMode } from "../project/resolveProjectCanvas";
 import { createProjectAt, saveProjectNow } from "../project/session";
 import { useEditorStore } from "../store/editorStore";
 import "./ProjectSettingsModal.css";
@@ -17,16 +18,6 @@ type Draft = {
   colorSpace: ColorSpace;
   width: number;
   height: number;
-};
-
-const RESOLUTION_PRESETS: Record<
-  ResolutionMode,
-  { width: number; height: number } | null
-> = {
-  adapted: null,
-  "720p": { width: 1280, height: 720 },
-  "1080p": { width: 1920, height: 1080 },
-  "2k": { width: 2560, height: 1440 },
 };
 
 function emptyDraft(): Draft {
@@ -79,13 +70,24 @@ export function ProjectSettingsModal() {
   };
 
   const onResolutionChange = (modeValue: ResolutionMode) => {
-    const preset = RESOLUTION_PRESETS[modeValue];
-    setDraft((d) => ({
-      ...d,
-      resolutionMode: modeValue,
-      width: preset?.width ?? d.width,
-      height: preset?.height ?? d.height,
-    }));
+    setDraft((d) => {
+      if (modeValue === "adapted") {
+        return { ...d, resolutionMode: modeValue };
+      }
+      const aspect =
+        useEditorStore.getState().project.aspectRatio || "16:9";
+      const size = sizeForAspectAndMode(
+        aspect,
+        modeValue,
+        Math.max(d.width, d.height),
+      );
+      return {
+        ...d,
+        resolutionMode: modeValue,
+        width: size.width,
+        height: size.height,
+      };
+    });
   };
 
   const browseSaveTo = async () => {

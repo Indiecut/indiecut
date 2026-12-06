@@ -228,6 +228,29 @@ function aspectLabelForSize(width: number, height: number): AspectRatio {
 }
 
 /**
+ * If `width`×`height` disagree with `aspectRatio`, rewrite pixels for the
+ * active ratio (keeps resolutionMode / long edge). No-op when already matched.
+ */
+export function alignProjectSizeToAspect(
+  project: ProjectCanvasInput,
+): ProjectSize {
+  const resolved = resolveProjectCanvas(project);
+  if (resolved.aspectMatched) {
+    return {
+      width: resolved.layoutWidth,
+      height: resolved.layoutHeight,
+      aspectRatio: project.aspectRatio,
+    };
+  }
+  const size = sizeForAspectAndMode(
+    project.aspectRatio,
+    project.resolutionMode ?? "adapted",
+    Math.max(resolved.layoutWidth, resolved.layoutHeight),
+  );
+  return { ...size, aspectRatio: project.aspectRatio };
+}
+
+/**
  * Merge a partial project size patch into `current`, keeping width, height and
  * aspectRatio consistent.
  * - aspectRatio changed → w/h rewritten via sizeForAspectAndMode (resolutionMode

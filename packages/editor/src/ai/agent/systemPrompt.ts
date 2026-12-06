@@ -44,7 +44,7 @@ const IMAGE_UNAVAILABLE =
 
 const CANVAS_AVAILABLE = [
   "Canvas overlay skill (Claude) is available via skill_run with skill canvas.generate / canvas.remix.",
-  "Use for procedural animated overlays: HUD, reticle, lower-third motion, glitch/VHS, spectrum rings, kinetic type — deterministic Canvas2D programs on a canvas track.",
+  "Use for procedural animated overlays: HUD, reticle, lower-third motion, glitch/VHS, spectrum rings, kinetic type — deterministic Canvas2D programs on a canvas track. utils.getImage(mediaId) draws project media (set params.mediaId/mediaIds; null-check).",
   "Prefer canvas.generate over image.generate when the user wants a live animated overlay (not a still graphic).",
   "Surgical edits: inspect(kind=clip|selection) returns canvas.code. For small tweaks use document_patch canvas.params.*; for removing/changing drawing logic prefer skill_run canvas.remix (do NOT resend huge canvas.code via document_patch — it truncates).",
   "Known looks: timeline_edit insertCanvas with presetId.",
@@ -54,7 +54,7 @@ const CANVAS_UNAVAILABLE =
   "Canvas overlays need Anthropic — if the user asks for HUD/animated overlay layers, tell them to add an Anthropic API key in Settings → AI.";
 
 const VOICE_AVAILABLE =
-  "Voice skill (ElevenLabs) is available via skill_run with skill voice.generate.";
+  "Voice skill (ElevenLabs) is available via skill_run with skill voice.generate — returns word timestamps by default (alignWords) and saves a transcript on the media; does not auto-create captions. Reuse via audio_analyze mode=words.";
 
 const VOICE_UNAVAILABLE =
   "Voiceover (ElevenLabs) is not configured — if the user asks for voiceover/TTS, tell them to add an ElevenLabs API key and Voice ID in Settings → AI.";

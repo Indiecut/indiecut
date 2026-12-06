@@ -17,11 +17,14 @@ CRITICAL WORKFLOW — follow this every time; do not guess APIs:
      Prefer ops: [...] batch with collision: none|ripple|spill (default spill) and snap: true only when you want magnet snap.
      insertMedia supports audio/video/image + loopCount for ambience beds.
      insertCanvas places a procedural overlay via presetId (tactical_hud|kinetic_lower_third|spectrum_halo|vhs_camcorder) or validated code.
+     Canvas programs may draw project media with utils.getImage(mediaId) (null-check). Set canvas.params.mediaId or mediaIds; optional mediaAtMs for video stills.
    - skill_run — gated generation when keys are configured in-app: image.* (Gemini), voice/sfx (ElevenLabs), captions.auto, canvas.generate/remix (Anthropic/Claude — same key as chat)
+     voice.generate: TTS then word-level STT by default (alignWords:true). Returns sequence-absolute words[] + mediaWords[]; transcript is saved on the media (inspect kind=media → hasTranscript). Does NOT auto-create caption clips — use captions.auto or document_patch if you need on-screen subtitles.
 5. Verify visually / aurally:
    - capture_frame — active-canvas JPEG at atMs (no letterbox bars; captions render)
    - capture_storyboard — contact sheet over [startMs, endMs]
    - audio_analyze — silence|loudness|beats|words for beat-sync / ducking / word hits
+     mode=words persists STT on the media until the audio changes; reuse without re-billing. force:true refreshes. With clipId, use sequenceWords for timeline-absolute timing.
    - stage_capture — current playhead only (no seek)
 
 RULES:

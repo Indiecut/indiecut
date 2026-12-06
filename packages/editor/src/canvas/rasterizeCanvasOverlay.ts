@@ -1,6 +1,10 @@
 import type { CanvasClipParams } from "../project/types";
 import { compileCanvasCode } from "./compileCanvasCode";
-import { clipFade, createCanvasUtils } from "./canvasUtils";
+import {
+  clipFade,
+  createCanvasUtils,
+  type CanvasImageSourceLike,
+} from "./canvasUtils";
 
 const compiledCache = new Map<string, ReturnType<typeof compileCanvasCode>>();
 
@@ -22,6 +26,7 @@ function getCompiled(code: string) {
 /**
  * Trusted sync rasterizer for preview/export workers.
  * AI code is lint-gated; compiled bodies only receive ctx + utils.
+ * Pass `images` so utils.getImage(mediaId) can draw project media.
  */
 export function rasterizeCanvasOverlay(args: {
   code: string;
@@ -31,6 +36,7 @@ export function rasterizeCanvasOverlay(args: {
   tSec: number;
   durSec: number;
   localTSec: number;
+  images?: ReadonlyMap<string, CanvasImageSourceLike> | null;
 }): { canvas: OffscreenCanvas; width: number; height: number } | null {
   const fn = getCompiled(args.code);
   if (fn instanceof Error) return null;
@@ -49,6 +55,7 @@ export function rasterizeCanvasOverlay(args: {
     localT,
     progress: Math.min(1, localT / dur),
     fade: clipFade(localT, dur),
+    images: args.images ?? null,
   });
   try {
     fn(ctx, width, height, args.tSec, dur, args.params, utils);

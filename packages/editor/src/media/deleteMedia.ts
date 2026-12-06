@@ -10,7 +10,8 @@ function isProjectLocalPath(storedPath: string): boolean {
     n.startsWith("media/") ||
     n.startsWith("thumbs/") ||
     n.startsWith("proxies/") ||
-    n.startsWith("peaks/")
+    n.startsWith("peaks/") ||
+    n.startsWith("transcripts/")
   );
 }
 
@@ -31,6 +32,7 @@ async function unlinkAssetFiles(
     asset.thumbPath,
     asset.proxyPath,
     asset.peaksPath,
+    asset.transcriptPath,
   ].filter((p): p is string => !!p && isProjectLocalPath(p));
 
   await Promise.all(

@@ -457,6 +457,7 @@ export async function executeInspect(
       width: m.width,
       height: m.height,
       hasAudio: m.hasAudio,
+      hasTranscript: Boolean(m.transcriptPath),
       fps: undefined as number | undefined,
       favorite: m.favorite,
       importStatus: m.importStatus,

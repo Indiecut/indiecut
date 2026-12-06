@@ -1,5 +1,10 @@
 import type { CompositorLayerSource } from "../compositor/types";
 import type { PreviewSeekLayer } from "../preview/previewWorkerProtocol";
+import {
+  collectCanvasImageMediaIds,
+  resolveCanvasImageSourceMs,
+} from "./canvasImageMedia";
+import type { CanvasImageSourceLike } from "./canvasUtils";
 import { rasterizeCanvasOverlay } from "./rasterizeCanvasOverlay";
 
 function hashString(s: string): string {
@@ -11,7 +16,7 @@ function hashString(s: string): string {
   return (h >>> 0).toString(36);
 }
 
-/** Short draw-key fragment for a procedural canvas layer (code + params + time). */
+/** Short draw-key fragment for a procedural canvas layer (code + params + time + images). */
 export function canvasLayerFingerprint(layer: PreviewSeekLayer): string {
   const c = layer.canvas;
   if (!c) return "";
@@ -19,7 +24,9 @@ export function canvasLayerFingerprint(layer: PreviewSeekLayer): string {
     .sort()
     .map((k) => `${k}=${String(c.params[k])}`)
     .join("&");
-  return `${hashString(c.code)}:${hashString(params)}:${Math.round(layer.localMs ?? 0)}:${Math.round(layer.clipDurationMs ?? 0)}`;
+  const mediaIds = collectCanvasImageMediaIds(c.code, c.params).join(",");
+  const atMs = resolveCanvasImageSourceMs(c.params, layer.localMs ?? 0);
+  return `${hashString(c.code)}:${hashString(params)}:${mediaIds}:${Math.round(atMs)}:${Math.round(layer.localMs ?? 0)}:${Math.round(layer.clipDurationMs ?? 0)}`;
 }
 
 /** Rasterize a canvas seek layer at layout resolution → compositor source (native placement). */
@@ -27,6 +34,7 @@ export function canvasLayerToSource(
   layer: PreviewSeekLayer,
   layoutWidth: number,
   layoutHeight: number,
+  images?: ReadonlyMap<string, CanvasImageSourceLike> | null,
 ): CompositorLayerSource | null {
   if (!layer.canvas) return null;
   const localSec = Math.max(0, (layer.localMs ?? 0) / 1000);
@@ -38,6 +46,7 @@ export function canvasLayerToSource(
     tSec: localSec,
     durSec: Math.max(0.001, (layer.clipDurationMs ?? 1000) / 1000),
     localTSec: localSec,
+    images,
   });
   if (!raster) return null;
   return {
@@ -51,3 +60,8 @@ export function canvasLayerToSource(
     layoutSize: { width: raster.width, height: raster.height },
   };
 }
+
+export {
+  collectCanvasImageMediaIds,
+  resolveCanvasImageSourceMs,
+} from "./canvasImageMedia";

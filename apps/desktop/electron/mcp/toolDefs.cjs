@@ -70,7 +70,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "audio_analyze",
     description:
-      "READ audio: silence ranges, loudness, beat/onset markers, or word-level STT timestamps. Pass mediaId or clipId. Mode: silence|loudness|beats|words.",
+      "READ audio: silence ranges, loudness, beat/onset markers, or word-level STT timestamps (ElevenLabs when configured). mode=words saves a transcript on the media and reuses it until the audio changes; force:true re-runs STT. Pass mediaId or clipId. With clipId also returns sequenceWords (timeline-absolute). Mode: silence|loudness|beats|words.",
     inputSchema: {
       type: "object",
       properties: {
@@ -82,6 +82,11 @@ const PROTOCOL_TOOLS = [
         clipId: { type: "string" },
         startMs: { type: "number" },
         endMs: { type: "number" },
+        force: {
+          type: "boolean",
+          description:
+            "For mode=words: re-run STT and overwrite the saved transcript",
+        },
       },
       required: ["mode"],
       additionalProperties: false,
@@ -202,7 +207,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "skill_run",
     description:
-      "Run a gated generation skill when configured in IndieCut Settings → AI: image.generate, image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, canvas.remix. Check capabilities_list domain/skill first.",
+      "Run a gated generation skill when configured in IndieCut Settings → AI: image.generate, image.editFrame, voice.generate (returns word timestamps by default; transcript saved on media; no auto captions), sfx.generate, captions.auto, canvas.generate, canvas.remix. Check capabilities_list domain/skill first.",
     inputSchema: {
       type: "object",
       properties: {

@@ -1,5 +1,12 @@
 import { getPlatform } from "@indiecut/platform";
 import { findClipInTracks } from "../../engine/timelineOps";
+import {
+  filterWordsInRange,
+  loadMediaTranscript,
+  saveMediaTranscript,
+  wordsToSequenceAbsolute,
+  type MediaTranscriptWord,
+} from "../../media/mediaTranscript";
 import type { MediaAssetRef } from "../../project/types";
 import { resolveMediaAbsolutePath } from "../../project/mediaPath";
 import { getEditorStore } from "../../store/editorStore";
@@ -300,13 +307,19 @@ async function analyzeWords(
   };
 }
 
-function resolveMediaTarget(input: Record<string, unknown>):
-  | {
-      asset: MediaAssetRef;
-      startMs: number;
-      endMs: number;
-    }
-  | ToolResult {
+type ResolvedAudioTarget = {
+  asset: MediaAssetRef;
+  /** Media-local range. */
+  startMs: number;
+  endMs: number;
+  clipId?: string;
+  clipStartMs?: number;
+  clipInMs?: number;
+};
+
+function resolveMediaTarget(
+  input: Record<string, unknown>,
+): ResolvedAudioTarget | ToolResult {
   const store = getEditorStore();
   const project = store.project;
   const mediaId = typeof input.mediaId === "string" ? input.mediaId : "";
@@ -321,6 +334,9 @@ function resolveMediaTarget(input: Record<string, unknown>):
     typeof input.endMs === "number" && Number.isFinite(input.endMs)
       ? Math.max(0, input.endMs)
       : Number.POSITIVE_INFINITY;
+  let resolvedClipId: string | undefined;
+  let clipStartMs: number | undefined;
+  let clipInMs: number | undefined;
 
   if (clipId) {
     const found = findClipInTracks(project.tracks, clipId);
@@ -339,6 +355,9 @@ function resolveMediaTarget(input: Record<string, unknown>):
       };
     }
     asset = project.mediaIndex.find((m) => m.id === found.clip.mediaId);
+    resolvedClipId = found.clip.id;
+    clipStartMs = found.clip.startMs;
+    clipInMs = found.clip.inMs;
     if (!(typeof input.startMs === "number")) startMs = found.clip.inMs;
     if (!(typeof input.endMs === "number")) endMs = found.clip.outMs;
   } else if (mediaId) {
@@ -369,7 +388,58 @@ function resolveMediaTarget(input: Record<string, unknown>):
       data: { error: "invalid_range" },
     };
   }
-  return { asset, startMs, endMs };
+  return {
+    asset,
+    startMs,
+    endMs,
+    clipId: resolvedClipId,
+    clipStartMs,
+    clipInMs,
+  };
+}
+
+function isFullAssetRange(
+  asset: MediaAssetRef,
+  startMs: number,
+  endMs: number,
+): boolean {
+  return startMs <= 1 && endMs >= Math.max(0, asset.durationMs - 1);
+}
+
+function wordsResultPayload(args: {
+  mediaId: string;
+  startMs: number;
+  endMs: number;
+  words: MediaTranscriptWord[];
+  provider: string;
+  cached: boolean;
+  persisted: boolean;
+  clipId?: string;
+  clipStartMs?: number;
+  clipInMs?: number;
+}): Record<string, unknown> {
+  const mediaWords = args.words;
+  const sequenceWords =
+    typeof args.clipStartMs === "number" && typeof args.clipInMs === "number"
+      ? wordsToSequenceAbsolute(mediaWords, {
+          startMs: args.clipStartMs,
+          inMs: args.clipInMs,
+        })
+      : undefined;
+
+  return {
+    mode: "words",
+    mediaId: args.mediaId,
+    startMs: args.startMs,
+    endMs: args.endMs,
+    words: mediaWords,
+    /** Sequence-absolute times when analyzing via clipId (timeline edits). */
+    sequenceWords,
+    clipId: args.clipId,
+    provider: args.provider,
+    cached: args.cached,
+    persisted: args.persisted,
+  };
 }
 
 /**
@@ -402,14 +472,49 @@ export async function executeAudioAnalyze(
     };
   }
 
+  const forceRefresh = input.force === true;
   const cacheKey = `${mode}|${target.asset.id}|${Math.round(target.startMs)}|${Math.round(target.endMs)}`;
-  const cached = cacheGet(cacheKey);
-  if (cached) {
-    return {
-      ok: true,
-      summary: `Cached ${mode} for ${target.asset.name}`,
-      data: { ...cached, cached: true },
-    };
+  if (!forceRefresh) {
+    const cached = cacheGet(cacheKey);
+    if (cached) {
+      return {
+        ok: true,
+        summary: `Cached ${mode} for ${target.asset.name}`,
+        data: { ...cached, cached: true },
+      };
+    }
+  }
+
+  if (mode === "words" && !forceRefresh) {
+    const freshAsset =
+      getEditorStore().project.mediaIndex.find((m) => m.id === target.asset.id) ??
+      target.asset;
+    const persisted = await loadMediaTranscript(freshAsset, projectPath);
+    if (persisted) {
+      const ranged = filterWordsInRange(
+        persisted.words,
+        target.startMs,
+        target.endMs,
+      );
+      const data = wordsResultPayload({
+        mediaId: target.asset.id,
+        startMs: target.startMs,
+        endMs: target.endMs,
+        words: ranged,
+        provider: persisted.provider,
+        cached: true,
+        persisted: true,
+        clipId: target.clipId,
+        clipStartMs: target.clipStartMs,
+        clipInMs: target.clipInMs,
+      });
+      cacheSet(cacheKey, data);
+      return {
+        ok: true,
+        summary: `${ranged.length} word timestamp(s) from saved transcript (${persisted.provider})`,
+        data,
+      };
+    }
   }
 
   const buffer = await decodeAsset(target.asset, projectPath);
@@ -422,11 +527,20 @@ export async function executeAudioAnalyze(
   }
 
   const mono = mixToMono(buffer);
+  const fullWordsRange =
+    mode === "words" &&
+    (forceRefresh ||
+      isFullAssetRange(target.asset, target.startMs, target.endMs));
+  // Persist only full-file STT. force:true always re-transcribes the whole asset.
+  const sliceStartMs = fullWordsRange ? 0 : target.startMs;
+  const sliceEndMs = fullWordsRange
+    ? Math.max(target.asset.durationMs, target.endMs)
+    : target.endMs;
   const { samples, offsetMs } = sliceMono(
     mono,
     buffer.sampleRate,
-    target.startMs,
-    target.endMs,
+    sliceStartMs,
+    sliceEndMs,
   );
   if (samples.length === 0) {
     return {
@@ -490,24 +604,49 @@ export async function executeAudioAnalyze(
       };
     }
 
-    const { words, provider } = await analyzeWords(
+    const { words: allWords, provider } = await analyzeWords(
       samples,
       buffer.sampleRate,
       offsetMs,
       signal,
     );
-    const data = {
-      mode,
+    const text = allWords.map((w) => w.text).join(" ");
+    let persisted = false;
+    if (fullWordsRange) {
+      try {
+        const saved = await saveMediaTranscript({
+          assetId: target.asset.id,
+          provider,
+          text,
+          words: allWords,
+        });
+        persisted = !!saved;
+      } catch (err) {
+        console.warn("persist media transcript failed", target.asset.id, err);
+      }
+    }
+
+    const ranged = filterWordsInRange(
+      allWords,
+      target.startMs,
+      target.endMs,
+    );
+    const data = wordsResultPayload({
       mediaId: target.asset.id,
       startMs: target.startMs,
       endMs: target.endMs,
-      words,
+      words: ranged,
       provider,
-    };
+      cached: false,
+      persisted,
+      clipId: target.clipId,
+      clipStartMs: target.clipStartMs,
+      clipInMs: target.clipInMs,
+    });
     cacheSet(cacheKey, data);
     return {
       ok: true,
-      summary: `${words.length} word timestamp(s) via ${provider}`,
+      summary: `${ranged.length} word timestamp(s) via ${provider}${persisted ? " (saved)" : ""}`,
       data,
     };
   } catch (err) {

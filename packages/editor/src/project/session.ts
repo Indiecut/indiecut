@@ -111,11 +111,9 @@ export async function openProjectAt(projectPath: string): Promise<void> {
   const raw = await bridge.fs.readProjectJson(projectPath);
   const doc = parseProjectJson(raw);
   doc.projectPath = projectPath;
+  // Go through setProject so width/height stay aligned with aspectRatio.
+  useEditorStore.getState().setProject(doc);
   useEditorStore.setState({
-    project: doc,
-    selectedClipId: null,
-    selectedClipIds: [],
-    selectedTrackId: null,
     lastSavedAt: doc.updatedAt,
   });
   syncChatForProject(projectPath);
