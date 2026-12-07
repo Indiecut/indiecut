@@ -1,4 +1,6 @@
 import { Quality } from "mediabunny";
+import { sizeForAspectAndMode } from "../project/resolveProjectCanvas";
+import type { AspectRatio } from "../project/types";
 import type { ExportQualityConfig } from "./exportWorkerProtocol";
 import type {
   ExportBitRate,
@@ -20,13 +22,19 @@ export type ResolvedExportProfile = {
   audioBitrateApprox: number;
 };
 
-const RESOLUTION_SIZE: Record<ExportResolution, { width: number; height: number }> =
-  {
-    "720P": { width: 1280, height: 720 },
-    "1080P": { width: 1920, height: 1080 },
-    "2K": { width: 2560, height: 1440 },
-    "4K": { width: 3840, height: 2160 },
-  };
+/** Landscape reference sizes — long edge drives portrait / square exports. */
+const RESOLUTION_LONG_EDGE: Record<ExportResolution, number> = {
+  "720P": 1280,
+  "1080P": 1920,
+  "2K": 2560,
+  "4K": 3840,
+};
+
+export type ExportProfileProject = {
+  aspectRatio?: AspectRatio;
+  width?: number;
+  height?: number;
+};
 
 /** Scale named/approx bitrates for large canvases (4K needs more than 1080p). */
 function scaleBitrateForResolution(
@@ -84,10 +92,32 @@ export function qualityForBitRate(bitRate: ExportBitRate): {
   }
 }
 
+function aspectHintForExport(project?: ExportProfileProject): string {
+  if (project?.aspectRatio && String(project.aspectRatio).trim()) {
+    return String(project.aspectRatio).trim();
+  }
+  if (
+    typeof project?.width === "number" &&
+    project.width > 0 &&
+    typeof project?.height === "number" &&
+    project.height > 0
+  ) {
+    return `${Math.round(project.width)}:${Math.round(project.height)}`;
+  }
+  return "16:9";
+}
+
 export function resolveExportProfile(
   settings: Pick<ExportSettings, "resolution" | "bitRate" | "frameRate">,
+  project?: ExportProfileProject,
 ): ResolvedExportProfile {
-  const size = RESOLUTION_SIZE[settings.resolution] ?? RESOLUTION_SIZE["1080P"];
+  const longEdge =
+    RESOLUTION_LONG_EDGE[settings.resolution] ?? RESOLUTION_LONG_EDGE["1080P"];
+  const size = sizeForAspectAndMode(
+    aspectHintForExport(project),
+    "adapted",
+    longEdge,
+  );
   const q = qualityForBitRate(settings.bitRate);
   const videoBitrateApprox = scaleBitrateForResolution(
     q.videoBitrateApprox,

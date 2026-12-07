@@ -13,6 +13,10 @@ const SCRUB_THROTTLE_MS = 50;
 let textLayoutsByKey = new Map<string, { width: number; height: number }>();
 const textLayoutListeners = new Set<() => void>();
 
+/** Decoded media pixel sizes from the preview worker (source aspect). */
+let assetSizesById = new Map<string, { width: number; height: number }>();
+const assetSizeListeners = new Set<() => void>();
+
 function setTextLayouts(layouts: PreviewTextLayout[] | undefined) {
   const next = new Map<string, { width: number; height: number }>();
   for (const row of layouts ?? []) {
@@ -21,6 +25,22 @@ function setTextLayouts(layouts: PreviewTextLayout[] | undefined) {
   }
   textLayoutsByKey = next;
   for (const listener of textLayoutListeners) listener();
+}
+
+function setPreviewAssetSize(
+  assetId: string,
+  width: number | undefined,
+  height: number | undefined,
+) {
+  if (
+    typeof width === "number" &&
+    width > 0 &&
+    typeof height === "number" &&
+    height > 0
+  ) {
+    assetSizesById.set(assetId, { width, height });
+    for (const listener of assetSizeListeners) listener();
+  }
 }
 
 /** Logical blit size for a text layer key (`clipId` or `clipId:cueId`). */
@@ -34,6 +54,20 @@ export function subscribePreviewTextLayouts(listener: () => void): () => void {
   textLayoutListeners.add(listener);
   return () => {
     textLayoutListeners.delete(listener);
+  };
+}
+
+/** Decoded source size for a loaded preview asset (image/video). */
+export function getPreviewAssetSize(
+  assetId: string,
+): { width: number; height: number } | null {
+  return assetSizesById.get(assetId) ?? null;
+}
+
+export function subscribePreviewAssetSizes(listener: () => void): () => void {
+  assetSizeListeners.add(listener);
+  return () => {
+    assetSizeListeners.delete(listener);
   };
 }
 
@@ -86,6 +120,48 @@ function onSeekSettled(requestId?: number) {
   if (pendingSeek) {
     flushPendingSeek(true);
   }
+}
+
+/** True while a seek is queued or in flight on the preview worker. */
+export function isPreviewSeekBusy(): boolean {
+  return seekInFlight || pendingSeek != null;
+}
+
+/**
+ * Wait until the preview seek queue is idle for `quietMs` (after React has
+ * had a chance to schedule a seek from a playhead write).
+ */
+export function waitForPreviewSettle(opts?: {
+  timeoutMs?: number;
+  quietMs?: number;
+}): Promise<void> {
+  const timeoutMs = opts?.timeoutMs ?? 8_000;
+  const quietMs = opts?.quietMs ?? 80;
+  return new Promise((resolve, reject) => {
+    const start = performance.now();
+    let quietSince: number | null = null;
+
+    const tick = () => {
+      if (performance.now() - start > timeoutMs) {
+        reject(new Error("Preview seek timed out before capture"));
+        return;
+      }
+      if (isPreviewSeekBusy()) {
+        quietSince = null;
+      } else if (quietSince == null) {
+        quietSince = performance.now();
+      } else if (performance.now() - quietSince >= quietMs) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(tick);
+    };
+
+    // Two frames: let Zustand subscribers / useEffect schedule seekPreview.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(tick);
+    });
+  });
 }
 
 function onWorkerMessage(event: MessageEvent<PreviewWorkerResponse>) {
@@ -199,6 +275,7 @@ export async function loadPreviewAsset(args: {
         w.removeEventListener("message", onMessage);
         loadedAssets.add(assetId);
         loadingAssets.delete(assetId);
+        setPreviewAssetSize(assetId, msg.width, msg.height);
         resolve();
       } else if (msg.type === "failure" && msg.assetId === assetId) {
         w.removeEventListener("message", onMessage);
@@ -230,6 +307,7 @@ export async function loadPreviewAsset(args: {
 export function unloadPreviewAsset(assetId: string): void {
   loadedAssets.delete(assetId);
   loadingAssets.delete(assetId);
+  assetSizesById.delete(assetId);
   post({ type: "unload", assetId });
 }
 
@@ -340,6 +418,8 @@ export function capturePreviewComposite(args?: {
   maxWidth?: number;
   quality?: number;
   mimeType?: "image/jpeg" | "image/webp";
+  layoutWidth?: number;
+  layoutHeight?: number;
 }): Promise<{
   width: number;
   height: number;
@@ -373,6 +453,8 @@ export function capturePreviewComposite(args?: {
       maxWidth: args?.maxWidth,
       quality: args?.quality,
       mimeType: args?.mimeType,
+      layoutWidth: args?.layoutWidth,
+      layoutHeight: args?.layoutHeight,
     });
   });
 }
@@ -424,6 +506,7 @@ export function disposePreviewWorker(): void {
   seekInFlightId = 0;
   loadedAssets.clear();
   loadingAssets.clear();
+  assetSizesById.clear();
   ready = false;
   transferred = false;
   if (worker) {

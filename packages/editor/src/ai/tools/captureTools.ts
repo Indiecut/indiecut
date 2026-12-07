@@ -2,8 +2,17 @@ import { sourceMsAtLocal } from "../../engine/speedRemap";
 import { findClipInTracks } from "../../engine/timelineOps";
 import { toArrayBuffer, toUint8Array } from "../../media/bytes";
 import { captureSourceFrame } from "../../media/captureSourceFrame";
-import { capturePreviewComposite } from "../../preview/previewWorkerClient";
+import { resolveProjectCanvas } from "../../project/resolveProjectCanvas";
+import {
+  capturePreviewComposite,
+  waitForPreviewSettle,
+} from "../../preview/previewWorkerClient";
 import { getEditorStore } from "../../store/editorStore";
+import {
+  clampStoryboardFrameCount,
+  sampleStoryboardTimes,
+  stitchStoryboardGrid,
+} from "./storyboardGrid";
 import type { ToolResult } from "./types";
 
 /** Vision plates — keep small; Claude bills by image tiles/dimensions. */
@@ -48,10 +57,14 @@ export async function executeStageCaptureFrame(
   const { maxWidth, quality } = parseCaptureQuality(input);
 
   try {
+    const project = getEditorStore().project;
+    const canvas = resolveProjectCanvas(project);
     const captured = await capturePreviewComposite({
       maxWidth,
       quality,
       mimeType: "image/jpeg",
+      layoutWidth: project.width,
+      layoutHeight: project.height,
     });
     const mediaType =
       captured.mimeType === "image/webp" ? "image/webp" : "image/jpeg";
@@ -61,6 +74,10 @@ export async function executeStageCaptureFrame(
       playheadMs,
       width: captured.width,
       height: captured.height,
+      canvasWidth: canvas.canvasWidth,
+      canvasHeight: canvas.canvasHeight,
+      capturedWidth: captured.width,
+      capturedHeight: captured.height,
       mimeType: captured.mimeType,
       maxWidth,
       quality,
@@ -307,4 +324,184 @@ export async function executeMediaCaptureFrame(
     };
   }
   return result;
+}
+
+async function seekAndCaptureComposite(
+  atMs: number,
+  input: Record<string, unknown>,
+): Promise<ToolResult> {
+  const store = getEditorStore();
+  const prevMs = store.project.playheadMs;
+  const wasPlaying = store.isPlaying;
+  store.setPlaying(false);
+  store.setPlayheadMs(Math.max(0, atMs));
+  try {
+    // Extra quiet window so caption/text layers from the React seek make it into the composite.
+    await waitForPreviewSettle({ quietMs: 120 });
+    const captured = await executeStageCaptureFrame(input);
+    if (captured.ok && captured.data && typeof captured.data === "object") {
+      return {
+        ...captured,
+        data: {
+          ...(captured.data as Record<string, unknown>),
+          atMs: Math.max(0, atMs),
+        },
+        summary: `Captured frame at ${Math.round(atMs)}ms`,
+      };
+    }
+    return captured;
+  } finally {
+    store.setPlayheadMs(prevMs);
+    if (wasPlaying) {
+      // Leave paused — agent capture should not resume unexpected playback.
+    }
+  }
+}
+
+/**
+ * MCP / agent: seek compositor to atMs, capture composite JPEG, restore playhead.
+ */
+export async function executeCaptureFrameAt(
+  input: Record<string, unknown>,
+  _signal?: AbortSignal,
+): Promise<ToolResult> {
+  const atMs =
+    typeof input.atMs === "number" && Number.isFinite(input.atMs)
+      ? input.atMs
+      : NaN;
+  if (!Number.isFinite(atMs)) {
+    return {
+      ok: false,
+      summary: "atMs is required (milliseconds)",
+      data: { error: "missing_atMs" },
+    };
+  }
+  try {
+    return await seekAndCaptureComposite(atMs, input);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "capture failed";
+    return {
+      ok: false,
+      summary: `Capture failed: ${message}`,
+      data: { error: "capture_failed", message },
+    };
+  }
+}
+
+/**
+ * MCP: N evenly spaced composites stitched into one contact-sheet JPEG.
+ */
+export async function executeCaptureStoryboard(
+  input: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<ToolResult> {
+  const startMs =
+    typeof input.startMs === "number" && Number.isFinite(input.startMs)
+      ? input.startMs
+      : NaN;
+  const endMs =
+    typeof input.endMs === "number" && Number.isFinite(input.endMs)
+      ? input.endMs
+      : NaN;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+    return {
+      ok: false,
+      summary: "startMs and endMs are required (milliseconds)",
+      data: { error: "missing_range" },
+    };
+  }
+  if (endMs <= startMs) {
+    return {
+      ok: false,
+      summary: "endMs must be greater than startMs",
+      data: { error: "invalid_range", startMs, endMs },
+    };
+  }
+
+  const frames = clampStoryboardFrameCount(input.frames);
+  const { maxWidth, quality } = parseCaptureQuality(input);
+  const times = sampleStoryboardTimes(startMs, endMs, frames);
+
+  const store = getEditorStore();
+  const prevMs = store.project.playheadMs;
+  store.setPlaying(false);
+
+  const tiles: Array<{
+    buffer: ArrayBuffer;
+    width: number;
+    height: number;
+    timeMs: number;
+  }> = [];
+
+  try {
+    for (const t of times) {
+      if (signal?.aborted) {
+        return {
+          ok: false,
+          summary: "Storyboard capture aborted",
+          data: { error: "aborted" },
+        };
+      }
+      store.setPlayheadMs(Math.max(0, t));
+      await waitForPreviewSettle({ quietMs: 120 });
+      const captured = await capturePreviewComposite({
+        maxWidth: Math.max(64, Math.floor(maxWidth / Math.ceil(Math.sqrt(frames)))),
+        quality,
+        mimeType: "image/jpeg",
+        layoutWidth: store.project.width,
+        layoutHeight: store.project.height,
+      });
+      tiles.push({
+        buffer: captured.buffer,
+        width: captured.width,
+        height: captured.height,
+        timeMs: Math.round(t),
+      });
+    }
+
+    const grid = await stitchStoryboardGrid(tiles, { maxWidth, quality });
+    const base64 = bufferToBase64(grid.buffer);
+    const canvas = resolveProjectCanvas(store.project);
+    const meta = {
+      kind: "storyboard" as const,
+      startMs,
+      endMs,
+      frames: times.length,
+      timesMs: times,
+      cols: grid.cols,
+      rows: grid.rows,
+      width: grid.width,
+      height: grid.height,
+      canvasWidth: canvas.canvasWidth,
+      canvasHeight: canvas.canvasHeight,
+      mimeType: grid.mimeType,
+      maxWidth,
+      quality,
+    };
+    return {
+      ok: true,
+      summary: `Storyboard ${times.length} frames ${Math.round(startMs)}–${Math.round(endMs)}ms (${grid.width}×${grid.height})`,
+      data: meta,
+      contentBlocks: [
+        { type: "text", text: JSON.stringify(meta) },
+        {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: "image/jpeg",
+            data: base64,
+          },
+        },
+      ],
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "storyboard failed";
+    return {
+      ok: false,
+      summary: `Storyboard failed: ${message}`,
+      data: { error: "storyboard_failed", message },
+    };
+  } finally {
+    store.setPlayheadMs(prevMs);
+  }
 }

@@ -409,6 +409,68 @@ describe("document_patch", () => {
     assert.equal(bubble?.fill, "#fef3c7");
   });
 
+  it("patches canvas.params on a canvas clip", () => {
+    seed([
+      {
+        id: "canvas1",
+        type: "canvas",
+        locked: false,
+        hidden: false,
+        clips: [
+          {
+            id: "c1",
+            kind: "canvas",
+            startMs: 0,
+            durationMs: 4000,
+            inMs: 0,
+            outMs: 4000,
+            transform: defaultAnimatableTransform(),
+            canvas: {
+              name: "HUD",
+              category: "HUD",
+              presetId: "tactical_hud",
+              code: "ctx.fillRect(0,0,1,1);",
+              params: {
+                text: "LOCK",
+                color: "#22d3ee",
+                speed: 1,
+                intensity: 1,
+                scale: 1,
+              },
+              runtimeError: null,
+            },
+          },
+        ],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        ops: [
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "canvas.params.color",
+            value: "#ff00aa",
+          },
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "canvas.params.text",
+            value: "ACQUIRE",
+          },
+        ],
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    const canvas = batch.tracks[0]!.clips[0]!.canvas;
+    assert.equal(canvas?.params.color, "#ff00aa");
+    assert.equal(canvas?.params.text, "ACQUIRE");
+  });
+
   it("patches project playhead and selection", () => {
     seed([
       {

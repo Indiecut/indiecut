@@ -308,6 +308,15 @@
   color: var(--text-primary);
 }
 
+.chat-agent-steps__detail {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--danger, #f87171);
+  opacity: 0.9;
+}
+
 .chat-agent-steps__item--running .chat-agent-steps__label {
   color: var(--text-primary);
   font-weight: 600;

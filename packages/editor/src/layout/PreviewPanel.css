@@ -13,14 +13,19 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
+  container-type: size;
 }
 
 .preview-panel__stage {
   position: relative;
-  width: 100%;
-  max-width: 720px;
+  /* Contain-fit any aspect inside the stage wrap (portrait + landscape). */
+  --preview-ar: 1.7777778;
+  width: min(100%, 720px);
+  width: min(100cqw, calc(100cqh * var(--preview-ar)), 720px);
+  height: auto;
+  max-width: 100%;
   max-height: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: var(--preview-ar);
   background: #0a0a0a;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -64,7 +69,8 @@
 }
 
 .preview-panel__stage-wrap:fullscreen .preview-panel__stage {
-  max-width: min(100vw, calc(100vh * 16 / 9));
+  width: min(100vw, calc(100vh * var(--preview-ar)));
+  max-width: 100vw;
   max-height: 100vh;
   border: none;
   border-radius: 0;

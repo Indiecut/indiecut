@@ -30,6 +30,7 @@ import {
   IconTrackCaption,
   IconText,
   IconTrackAudio,
+  IconTrackCanvas,
   IconTrackSticker,
   IconTrackVideo,
   IconTransitionBowtie,
@@ -88,6 +89,10 @@ import {
   TRANSITION_DRAG_MIME,
 } from "../media/attachTransition";
 import { listKeyedAnimatablePaths } from "../engine/animatable";
+import {
+  clearMcpInterruptIfIdle,
+  interruptMcpControl,
+} from "../ai/mcp/mcpControl";
 import type { Clip, Track, TrackType } from "../project/types";
 import {
   canCmdFreezeFrame,
@@ -135,6 +140,7 @@ const TRACK_SWATCH: Record<TrackType, string> = {
   text: "var(--track-text)",
   caption: "var(--track-caption)",
   sticker: "var(--track-sticker)",
+  canvas: "var(--track-canvas)",
   effect: "var(--track-effect)",
   filter: "var(--track-effect)",
 };
@@ -146,6 +152,7 @@ const TRACK_LABEL: Record<TrackType, string> = {
   text: "Text",
   caption: "Captions",
   sticker: "Stickers",
+  canvas: "Canvas",
   effect: "Effects",
   filter: "Filters",
 };
@@ -156,6 +163,7 @@ function isCompactTrack(type: TrackType): boolean {
     type === "text" ||
     type === "caption" ||
     type === "sticker" ||
+    type === "canvas" ||
     type === "effect" ||
     type === "filter"
   );
@@ -170,6 +178,7 @@ const TRACK_TYPE_ICON: Record<TrackType, TrackTypeIcon> = {
   text: IconText,
   caption: IconTrackCaption,
   sticker: IconTrackSticker,
+  canvas: IconTrackCanvas,
   effect: IconEffects,
   filter: IconFilters,
 };
@@ -300,6 +309,10 @@ export function TimelinePanel() {
   const setPlayheadMs = useEditorStore((s) => s.setPlayheadMs);
   const setPlaying = useEditorStore((s) => s.setPlaying);
   const setScrubbing = useEditorStore((s) => s.setScrubbing);
+  const setTimelineGestureActive = useEditorStore(
+    (s) => s.setTimelineGestureActive,
+  );
+  const mcpControlActive = useEditorStore((s) => s.mcpControlActive);
   const setTimelinePxPerSec = useEditorStore((s) => s.setTimelinePxPerSec);
   const toggleMagnet = useEditorStore((s) => s.toggleMagnet);
   const toggleMainTrackMagnet = useEditorStore((s) => s.toggleMainTrackMagnet);
@@ -473,6 +486,16 @@ export function TimelinePanel() {
       setScrubbing(false);
     }
     if (
+      mode?.kind === "scrub" ||
+      mode?.kind === "move" ||
+      mode?.kind === "move-pending" ||
+      mode?.kind === "trim" ||
+      mode?.kind === "transition-resize"
+    ) {
+      setTimelineGestureActive(false);
+      clearMcpInterruptIfIdle();
+    }
+    if (
       (mode?.kind === "move" ||
         mode?.kind === "trim" ||
         mode?.kind === "transition-resize") &&
@@ -493,10 +516,15 @@ export function TimelinePanel() {
     }
     originTracksRef.current = null;
     liveTracksRef.current = null;
-  }, [commitTracksTransition, setScrubbing]);
+  }, [commitTracksTransition, setScrubbing, setTimelineGestureActive]);
 
   const captureLane = (pointerId: number) => {
     lanesInnerRef.current?.setPointerCapture(pointerId);
+  };
+
+  const noteMcpUserTimelineGesture = () => {
+    setTimelineGestureActive(true);
+    if (mcpControlActive) interruptMcpControl();
   };
 
   const beginScrub = (
@@ -504,6 +532,7 @@ export function TimelinePanel() {
     captureEl: HTMLElement | null,
   ) => {
     e.preventDefault();
+    noteMcpUserTimelineGesture();
     dragRef.current = { kind: "scrub" };
     setPlaying(false);
     setScrubbing(true);
@@ -980,6 +1009,7 @@ export function TimelinePanel() {
 
     originTracksRef.current = null;
     liveTracksRef.current = null;
+    noteMcpUserTimelineGesture();
     dragRef.current = {
       kind: "move-pending",
       clipId: clip.id,
@@ -1003,6 +1033,7 @@ export function TimelinePanel() {
     if (e.button !== 0) return;
     if (track.locked) return;
     e.stopPropagation();
+    noteMcpUserTimelineGesture();
     selectClip(clip.id, track.id);
     setPlaying(false);
     originTracksRef.current = structuredClone(
@@ -1028,6 +1059,7 @@ export function TimelinePanel() {
     if (!track || track.locked) return;
     e.stopPropagation();
     e.preventDefault();
+    noteMcpUserTimelineGesture();
     selectTransition(marker.incomingId, marker.trackId);
     setPlaying(false);
     originTracksRef.current = structuredClone(
@@ -1751,6 +1783,8 @@ export function TimelinePanel() {
                             ? captionTitle
                             : clip.kind === "sticker"
                               ? stickerDisplayName(clip.stickerId || "Sticker")
+                              : clip.kind === "canvas"
+                                ? clip.canvas?.name || "Canvas"
                               : clip.kind === "effect"
                                 ? clip.effect?.effectId || "Effect"
                                 : clip.kind === "filter"
@@ -1834,6 +1868,7 @@ export function TimelinePanel() {
                         />
                       ) : clip.kind === "text" ||
                         clip.kind === "sticker" ||
+                        clip.kind === "canvas" ||
                         clip.kind === "effect" ||
                         clip.kind === "filter" ? (
                         <OverlayLabelClip
@@ -1843,9 +1878,11 @@ export function TimelinePanel() {
                               ? clip.text?.content || "Text"
                               : clip.kind === "sticker"
                                 ? stickerDisplayName(clip.stickerId || "Sticker")
-                                : clip.kind === "effect"
-                                  ? clip.effect?.effectId || "Effect"
-                                  : clip.filter?.lutId || "Filter"
+                                : clip.kind === "canvas"
+                                  ? clip.canvas?.name || "Canvas"
+                                  : clip.kind === "effect"
+                                    ? clip.effect?.effectId || "Effect"
+                                    : clip.filter?.lutId || "Filter"
                           }
                         />
                       ) : (

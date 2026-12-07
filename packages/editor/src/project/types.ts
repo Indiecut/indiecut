@@ -12,6 +12,7 @@ export type TrackType =
   | "text"
   | "caption"
   | "sticker"
+  | "canvas"
   | "effect"
   | "filter";
 
@@ -22,6 +23,7 @@ export type ClipKind =
   | "text"
   | "caption"
   | "sticker"
+  | "canvas"
   | "effect"
   | "filter"
   | "transition";
@@ -472,6 +474,29 @@ export type EffectClipParams = {
   intensity?: AnimatableProperty<number>;
 };
 
+/** Procedural Canvas2D overlay — AI/preset authored deterministic program. */
+export type CanvasClipParams = {
+  /** Short display name (e.g. "Tactical HUD"). */
+  name?: string;
+  /** Category taxonomy: HUD | Broadcast | VFX | Typography | Retro | Atmosphere */
+  category?: string;
+  /** JS function body for (ctx, w, h, t, dur, p, utils). */
+  code: string;
+  /** Tunable params exposed to the render program as `p`. */
+  params: {
+    text: string;
+    color: string;
+    speed: number;
+    intensity: number;
+    scale: number;
+    [key: string]: string | number | boolean;
+  };
+  /** Optional preset id when created from a seeded template. */
+  presetId?: string;
+  /** Last compile/runtime error message (UI only; cleared on success). */
+  runtimeError?: string | null;
+};
+
 /** Audio-lane mix — volume / fades / pitch. */
 export type AudioMixParams = {
   /** Gain in dB; default 0 */
@@ -575,6 +600,11 @@ export type MediaAssetRef = {
   thumbPath?: string;
   /** Relative: peaks/<id>.json */
   peaksPath?: string;
+  /**
+   * Relative: transcripts/<id>.json — cached word-level STT for this media file.
+   * Cleared / rewritten when the underlying audio is replaced.
+   */
+  transcriptPath?: string;
   importStatus?: MediaImportStatus;
   importError?: string;
   /** User-starred asset; shown under the Favorites media filter. */
@@ -647,6 +677,8 @@ export type Clip = {
   transition?: TransitionParams;
   /** Effect-track clip params (blur / grain / vignette / shake). */
   effect?: EffectClipParams;
+  /** Procedural canvas overlay (deterministic Canvas2D program). */
+  canvas?: CanvasClipParams;
   /** Volume / fade / pitch for audio-lane clips. */
   audio?: AudioMixParams;
   /** Section checkbox; false/undefined = masks off (data kept). */

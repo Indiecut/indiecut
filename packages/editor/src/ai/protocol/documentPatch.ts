@@ -7,8 +7,19 @@ import {
   setAnimatableOnClip,
   staticAnimatable,
 } from "../../engine/animatable";
+import { DEFAULT_TRANSITION_DURATION_MS } from "../../engine/editPoints";
 import { normalizeClipMasksInput } from "../../project/maskDefaults";
-import type { AnimatableProperty, Clip, Track } from "../../project/types";
+import { normalizeProjectSize } from "../../project/resolveProjectCanvas";
+import type {
+  AnimatableProperty,
+  CaptionDisplayOptions,
+  CaptionProps,
+  Clip,
+  FilterClipParams,
+  EffectClipParams,
+  Track,
+  TransitionParams,
+} from "../../project/types";
 import { getEditorStore } from "../../store/editorStore";
 import { getCapability } from "../catalog/register";
 import {
@@ -27,6 +38,158 @@ import {
   type ProjectHeaderSnapshot,
 } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
+
+const TRANSITION_PRESET_ALIASES: Record<string, string> = {
+  dissolve: "cross_dissolve",
+  crossdissolve: "cross_dissolve",
+  "cross-dissolve": "cross_dissolve",
+  fade: "fade_to_black",
+  fadeblack: "fade_to_black",
+  "fade-to-black": "fade_to_black",
+};
+
+function normalizeTransitionPresetId(raw: string): string {
+  const key = raw.trim().toLowerCase().replace(/\s+/g, "");
+  return TRANSITION_PRESET_ALIASES[key] ?? raw.trim();
+}
+
+function toAnimNumber(
+  value: unknown,
+  fallback: number,
+): AnimatableProperty<number> {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return staticAnimatable(value);
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.staticValue === "number") {
+      return {
+        staticValue: obj.staticValue,
+        keyframes: Array.isArray(obj.keyframes)
+          ? (obj.keyframes as AnimatableProperty<number>["keyframes"])
+          : [],
+      };
+    }
+  }
+  return staticAnimatable(fallback);
+}
+
+function normalizeTransitionValue(
+  value: unknown,
+  existing?: TransitionParams,
+): TransitionParams | ToolResult {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {
+      ok: false,
+      summary:
+        "transition must be { presetId, durationMs? }. See inspect kind=transitions.",
+      data: { error: "invalid_transition" },
+    };
+  }
+  const obj = value as Record<string, unknown>;
+  const rawId =
+    typeof obj.presetId === "string"
+      ? obj.presetId
+      : typeof obj.type === "string"
+        ? obj.type
+        : existing?.presetId;
+  if (!rawId) {
+    return {
+      ok: false,
+      summary:
+        "transition.presetId is required (e.g. cross_dissolve). Not type: dissolve.",
+      data: { error: "missing_presetId" },
+    };
+  }
+  const presetId = normalizeTransitionPresetId(rawId);
+  const durationMs =
+    typeof obj.durationMs === "number" && Number.isFinite(obj.durationMs)
+      ? Math.max(1, Math.round(obj.durationMs))
+      : (existing?.durationMs ?? DEFAULT_TRANSITION_DURATION_MS);
+  const next: TransitionParams = {
+    presetId,
+    durationMs,
+    category: existing?.category,
+    direction:
+      obj.direction === "left" ||
+      obj.direction === "right" ||
+      obj.direction === "up" ||
+      obj.direction === "down"
+        ? obj.direction
+        : existing?.direction,
+    intensity:
+      typeof obj.intensity === "number" ? obj.intensity : existing?.intensity,
+  };
+  return next;
+}
+
+function normalizeFilterValue(
+  value: unknown,
+  existing?: FilterClipParams,
+): FilterClipParams | ToolResult {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {
+      ok: false,
+      summary: "filter must be { lutId, strength? }. See inspect kind=filters.",
+      data: { error: "invalid_filter" },
+    };
+  }
+  const obj = value as Record<string, unknown>;
+  const lutId =
+    typeof obj.lutId === "string"
+      ? obj.lutId
+      : existing?.lutId;
+  if (!lutId) {
+    return {
+      ok: false,
+      summary: "filter.lutId is required",
+      data: { error: "missing_lutId" },
+    };
+  }
+  return {
+    lutId,
+    lutPath: typeof obj.lutPath === "string" ? obj.lutPath : existing?.lutPath,
+    strength: toAnimNumber(
+      obj.strength !== undefined ? obj.strength : existing?.strength,
+      1,
+    ),
+    category:
+      typeof obj.category === "string"
+        ? (obj.category as FilterClipParams["category"])
+        : existing?.category,
+  };
+}
+
+function normalizeEffectValue(
+  value: unknown,
+  existing?: EffectClipParams,
+): EffectClipParams | ToolResult {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {
+      ok: false,
+      summary:
+        "effect must be { effectId, intensity? }. See inspect kind=effects.",
+      data: { error: "invalid_effect" },
+    };
+  }
+  const obj = value as Record<string, unknown>;
+  const effectId =
+    typeof obj.effectId === "string" ? obj.effectId : existing?.effectId;
+  if (!effectId) {
+    return {
+      ok: false,
+      summary: "effect.effectId is required",
+      data: { error: "missing_effectId" },
+    };
+  }
+  return {
+    effectId,
+    intensity: toAnimNumber(
+      obj.intensity !== undefined ? obj.intensity : existing?.intensity,
+      1,
+    ),
+  };
+}
 
 const PROJECT_PATHS = new Set<keyof ProjectHeaderSnapshot>([
   "title",
@@ -95,10 +258,12 @@ function isAllowedClipPath(path: string): boolean {
   if (path === "filter" || path === "effect" || path === "transition") {
     return true;
   }
+  if (path === "transition.durationMs") return true;
   if (path === "muteAudio" || path === "masks") return true;
   // masks.<id>.<leaf> including masks.<id>.points.<i>.x|y
   if (path.startsWith("masks.")) return true;
-  if (path === "caption.cues") return true;
+  if (path === "caption" || path.startsWith("caption.")) return true;
+  if (path === "canvas" || path.startsWith("canvas.")) return true;
   return CLIP_SET_PATH_PREFIXES.some(
     (p) => p.endsWith(".") && path.startsWith(p),
   );
@@ -114,6 +279,11 @@ function capabilityHint(path: string): string {
   if (path.startsWith("audio")) return "clip.audio";
   if (path.startsWith("removeBg")) return "clip.removeBg";
   if (path.startsWith("mask")) return "clip.masks";
+  if (path.startsWith("filter")) return "clip.filter";
+  if (path.startsWith("effect")) return "clip.effect";
+  if (path.startsWith("transition")) return "clip.transition";
+  if (path.startsWith("caption")) return "captions.style";
+  if (path.startsWith("canvas")) return "clip.canvas";
   return "capabilities_list";
 }
 
@@ -284,10 +454,17 @@ function setClipPath(
         const audio = { ...(next.audio ?? {}) };
         if (typeof obj.fadeInMs === "number") audio.fadeInMs = obj.fadeInMs;
         if (typeof obj.fadeOutMs === "number") audio.fadeOutMs = obj.fadeOutMs;
+        if (typeof obj.pitchSemitones === "number") {
+          audio.pitchSemitones = obj.pitchSemitones;
+        }
         return { ...next, audio };
       }
     }
-    if (path === "audio.fadeInMs" || path === "audio.fadeOutMs") {
+    if (
+      path === "audio.fadeInMs" ||
+      path === "audio.fadeOutMs" ||
+      path === "audio.pitchSemitones"
+    ) {
       const key = path.slice("audio.".length);
       if (typeof value !== "number") {
         return {
@@ -422,14 +599,43 @@ function setClipPath(
     return applyAnimatableLeaf(clip, animPath, value);
   }
 
-  if (path === "filter" && value && typeof value === "object") {
-    return { ...clip, filter: value as Clip["filter"] };
+  if (path === "filter") {
+    const normalized = normalizeFilterValue(value, clip.filter);
+    if (isToolResult(normalized)) return normalized;
+    return { ...clip, filter: normalized };
   }
-  if (path === "effect" && value && typeof value === "object") {
-    return { ...clip, effect: value as Clip["effect"] };
+  if (path === "effect") {
+    const normalized = normalizeEffectValue(value, clip.effect);
+    if (isToolResult(normalized)) return normalized;
+    return { ...clip, effect: normalized };
   }
-  if (path === "transition" && value && typeof value === "object") {
-    return { ...clip, transition: value as Clip["transition"] };
+  if (path === "transition") {
+    const normalized = normalizeTransitionValue(value, clip.transition);
+    if (isToolResult(normalized)) return normalized;
+    return { ...clip, transition: normalized };
+  }
+  if (path === "transition.durationMs") {
+    if (!clip.transition) {
+      return {
+        ok: false,
+        summary: "Set transition (with presetId) before transition.durationMs",
+        data: { error: "no_transition" },
+      };
+    }
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      return {
+        ok: false,
+        summary: "transition.durationMs must be a number",
+        data: { error: "invalid_type", path },
+      };
+    }
+    return {
+      ...clip,
+      transition: {
+        ...clip.transition,
+        durationMs: Math.max(1, Math.round(value)),
+      },
+    };
   }
   if (path === "filter.strength") {
     return applyAnimatableLeaf(clip, "filter.strength", value);
@@ -438,21 +644,221 @@ function setClipPath(
     return applyAnimatableLeaf(clip, "effect.intensity", value);
   }
 
-  if (path === "caption.cues" && Array.isArray(value)) {
+  if (path === "caption" || path.startsWith("caption.")) {
     if (!clip.caption) {
       return {
         ok: false,
-        summary: "caption.cues requires an existing caption clip",
+        summary: "caption.* requires an existing caption clip",
         data: { error: "not_caption_clip" },
       };
     }
-    return {
-      ...clip,
-      caption: {
-        ...clip.caption,
-        cues: value as NonNullable<Clip["caption"]>["cues"],
-      },
-    };
+    if (path === "caption.cues" && Array.isArray(value)) {
+      return {
+        ...clip,
+        caption: {
+          ...clip.caption,
+          cues: value as NonNullable<Clip["caption"]>["cues"],
+        },
+      };
+    }
+    if (path === "caption.style" && value && typeof value === "object") {
+      return {
+        ...clip,
+        caption: {
+          ...clip.caption,
+          style: {
+            ...clip.caption.style,
+            ...(value as CaptionProps["style"]),
+          },
+        },
+      };
+    }
+    if (path.startsWith("caption.style.") && typeof value !== "undefined") {
+      const leaf = path.slice("caption.style.".length);
+      return {
+        ...clip,
+        caption: {
+          ...clip.caption,
+          style: {
+            ...clip.caption.style,
+            [leaf]: value,
+          } as CaptionProps["style"],
+        },
+      };
+    }
+    if (path === "caption.display" && value && typeof value === "object") {
+      const prev = clip.caption.display;
+      return {
+        ...clip,
+        caption: {
+          ...clip.caption,
+          display: {
+            ...(prev ?? {
+              displayStyle: "full",
+              wordHighlight: false,
+              backgroundColor: "#000000",
+              backgroundAlpha: 0,
+              highlightColor: "#facc15",
+              highlightBackgroundColor: "#000000",
+              highlightBackgroundAlpha: 0,
+              highlightZoom: false,
+              highlightEnergyZoom: false,
+            }),
+            ...(value as Partial<CaptionDisplayOptions>),
+          },
+        },
+      };
+    }
+    if (path.startsWith("caption.display.") && typeof value !== "undefined") {
+      const leaf = path.slice("caption.display.".length);
+      const prev = clip.caption.display ?? {
+        displayStyle: "full" as const,
+        wordHighlight: false,
+        backgroundColor: "#000000",
+        backgroundAlpha: 0,
+        highlightColor: "#facc15",
+        highlightBackgroundColor: "#000000",
+        highlightBackgroundAlpha: 0,
+        highlightZoom: false,
+        highlightEnergyZoom: false,
+      };
+      return {
+        ...clip,
+        caption: {
+          ...clip.caption,
+          display: { ...prev, [leaf]: value },
+        },
+      };
+    }
+    if (path === "caption.position") {
+      if (value !== "top" && value !== "bottom" && value !== "center") {
+        return {
+          ok: false,
+          summary: "caption.position must be top|bottom|center",
+          data: { error: "invalid_type", path },
+        };
+      }
+      return {
+        ...clip,
+        caption: { ...clip.caption, position: value },
+      };
+    }
+    if (
+      path === "caption.offsetX" ||
+      path === "caption.offsetY" ||
+      path === "caption.wrapWidth" ||
+      path === "caption.speed"
+    ) {
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        return {
+          ok: false,
+          summary: `${path} must be a number`,
+          data: { error: "invalid_type", path },
+        };
+      }
+      const key = path.slice("caption.".length) as
+        | "offsetX"
+        | "offsetY"
+        | "wrapWidth"
+        | "speed";
+      return {
+        ...clip,
+        caption: { ...clip.caption, [key]: value },
+      };
+    }
+  }
+
+  if (path === "canvas" || path.startsWith("canvas.")) {
+    if (!clip.canvas) {
+      return {
+        ok: false,
+        summary: "canvas.* requires an existing canvas clip",
+        data: { error: "not_canvas_clip" },
+      };
+    }
+    if (path === "canvas" && value && typeof value === "object") {
+      const obj = value as Record<string, unknown>;
+      return {
+        ...clip,
+        canvas: {
+          ...clip.canvas,
+          ...(typeof obj.name === "string" ? { name: obj.name } : {}),
+          ...(typeof obj.category === "string"
+            ? { category: obj.category }
+            : {}),
+          ...(typeof obj.code === "string" ? { code: obj.code } : {}),
+          ...(obj.params && typeof obj.params === "object"
+            ? {
+                params: {
+                  ...clip.canvas.params,
+                  ...(obj.params as typeof clip.canvas.params),
+                },
+              }
+            : {}),
+          runtimeError: null,
+        },
+      };
+    }
+    if (path === "canvas.code") {
+      if (typeof value !== "string") {
+        return {
+          ok: false,
+          summary: "canvas.code must be a string",
+          data: { error: "invalid_type", path },
+        };
+      }
+      return {
+        ...clip,
+        canvas: { ...clip.canvas, code: value, runtimeError: null },
+      };
+    }
+    if (path === "canvas.name" || path === "canvas.category") {
+      if (typeof value !== "string") {
+        return {
+          ok: false,
+          summary: `${path} must be a string`,
+          data: { error: "invalid_type", path },
+        };
+      }
+      const key = path === "canvas.name" ? "name" : "category";
+      return {
+        ...clip,
+        canvas: { ...clip.canvas, [key]: value },
+      };
+    }
+    if (path === "canvas.params" && value && typeof value === "object") {
+      return {
+        ...clip,
+        canvas: {
+          ...clip.canvas,
+          params: {
+            ...clip.canvas.params,
+            ...(value as typeof clip.canvas.params),
+          },
+        },
+      };
+    }
+    if (path.startsWith("canvas.params.")) {
+      const leaf = path.slice("canvas.params.".length);
+      if (
+        typeof value !== "string" &&
+        typeof value !== "number" &&
+        typeof value !== "boolean"
+      ) {
+        return {
+          ok: false,
+          summary: `${path} must be string|number|boolean`,
+          data: { error: "invalid_type", path },
+        };
+      }
+      return {
+        ...clip,
+        canvas: {
+          ...clip.canvas,
+          params: { ...clip.canvas.params, [leaf]: value },
+        },
+      };
+    }
   }
 
   return {
@@ -635,11 +1041,68 @@ function applyProjectOp(
   }
   const key = path as keyof ProjectHeaderSnapshot;
   batch.projectPatch[key] = op.value as never;
+
+  // Keep width/height/aspectRatio consistent when any size field changes.
+  if (
+    key === "aspectRatio" ||
+    key === "width" ||
+    key === "height" ||
+    key === "resolutionMode"
+  ) {
+    const store = getEditorStore();
+    const current = {
+      width: (batch.projectPatch.width as number | undefined) ?? store.project.width,
+      height:
+        (batch.projectPatch.height as number | undefined) ?? store.project.height,
+      aspectRatio:
+        (batch.projectPatch.aspectRatio as string | undefined) ??
+        store.project.aspectRatio,
+      resolutionMode:
+        (batch.projectPatch.resolutionMode as
+          | ProjectHeaderSnapshot["resolutionMode"]
+          | undefined) ?? store.project.resolutionMode,
+    };
+    const normalized = normalizeProjectSize(
+      {
+        aspectRatio:
+          key === "aspectRatio"
+            ? (op.value as string)
+            : (batch.projectPatch.aspectRatio as string | undefined),
+        width:
+          key === "width"
+            ? (op.value as number)
+            : (batch.projectPatch.width as number | undefined),
+        height:
+          key === "height"
+            ? (op.value as number)
+            : (batch.projectPatch.height as number | undefined),
+        resolutionMode:
+          key === "resolutionMode"
+            ? (op.value as ProjectHeaderSnapshot["resolutionMode"])
+            : (batch.projectPatch.resolutionMode as
+                | ProjectHeaderSnapshot["resolutionMode"]
+                | undefined),
+      },
+      current,
+    );
+    batch.projectPatch.width = normalized.width;
+    batch.projectPatch.height = normalized.height;
+    batch.projectPatch.aspectRatio = normalized.aspectRatio;
+  }
+
   markBatchDirty(batch, `Set project.${path}`);
   return {
     ok: true,
     summary: `Set project.${path}`,
-    data: { ok: true, target: "project", path, value: op.value },
+    data: {
+      ok: true,
+      target: "project",
+      path,
+      value: op.value,
+      width: batch.projectPatch.width,
+      height: batch.projectPatch.height,
+      aspectRatio: batch.projectPatch.aspectRatio,
+    },
     mutated: true,
   };
 }

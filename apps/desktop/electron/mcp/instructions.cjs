@@ -1,0 +1,39 @@
+/**
+ * MCP initialize `instructions` — sent to every client on connect so agents
+ * are not blind about the IndieCut edit loop.
+ */
+const MCP_INSTRUCTIONS = `You are connected to IndieCut (desktop video editor) via MCP.
+
+CRITICAL WORKFLOW — follow this every time; do not guess APIs:
+1. inspect — read live project state first (kind=selection, project, skim, or clip).
+   - project returns canvasWidth/canvasHeight/coordSpace/safeZone (use these for placement, not raw width×height alone when aspectRatio differs).
+   - clip returns keyframes, audio/adjust/filter/effect/transition, and caption cues.
+   - kind=transitions|filters|effects|stickers|media for catalogs.
+2. capabilities_list — find what can change (optional query/domain filter).
+3. capability_describe — load the full contract + examples for that capability id BEFORE editing.
+4. Mutate with the matching tool:
+   - document_patch — properties, styles, keyframes (set/unset/keyframe.*). Paths like adjust.brightness (neutral=0), audio.volumeDb (neutral=0), transition { presetId, durationMs }, caption.display.*, caption.style.*, canvas.params.*, canvas.code (procedural overlay clips).
+   - timeline_edit — structural ops: move/trim/split/delete/insertText/Sticker/Media/Canvas, duplicateClip, deleteTrack, addTrack/reorderTrack.
+     Prefer ops: [...] batch with collision: none|ripple|spill (default spill) and snap: true only when you want magnet snap.
+     insertMedia supports audio/video/image + loopCount for ambience beds.
+     insertCanvas places a procedural overlay via presetId (tactical_hud|kinetic_lower_third|spectrum_halo|vhs_camcorder) or validated code.
+     Canvas programs may draw project media with utils.getImage(mediaId) (null-check). Set canvas.params.mediaId or mediaIds; optional mediaAtMs for video stills.
+   - skill_run — gated generation when keys are configured in-app: image.* (Gemini), voice/sfx (ElevenLabs), captions.auto, canvas.generate/remix (Anthropic/Claude — same key as chat)
+     voice.generate: TTS then word-level STT by default (alignWords:true). Returns sequence-absolute words[] + mediaWords[]; transcript is saved on the media (inspect kind=media → hasTranscript). Does NOT auto-create caption clips — use captions.auto or document_patch if you need on-screen subtitles.
+5. Verify visually / aurally:
+   - capture_frame — active-canvas JPEG at atMs (no letterbox bars; captions render)
+   - capture_storyboard — contact sheet over [startMs, endMs]
+   - audio_analyze — silence|loudness|beats|words for beat-sync / ducking / word hits
+     mode=words persists STT on the media until the audio changes; reuse without re-billing. force:true refreshes. With clipId, use sequenceWords for timeline-absolute timing.
+   - stage_capture — current playhead only (no seek)
+
+RULES:
+- All times are milliseconds (startMs, atMs, playheadMs, durationMs).
+- There are NO tools named split_clip / trim_clip / move_clip — use timeline_edit with action= or ops[].
+- Prefer capability_describe over inventing property paths or preset ids.
+- One MCP mutation call (including batched ops) = one Undo in IndieCut.
+- Keep the IndieCut desktop app open with the project loaded; MCP cannot edit a closed app.
+- Timeline control: each tool call auto-acquires editor control (UI shows “External agent is controlling the timeline”). Scrubbing alone does NOT block you. If the user hits Interrupt or drags the timeline, tools fail with “User interrupted — timeline under user control. Retry when idle.” — wait until they finish, then retry. Export in progress still blocks all tools.
+`;
+
+module.exports = { MCP_INSTRUCTIONS };

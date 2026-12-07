@@ -11,6 +11,7 @@ export type RecentProject = {
 
 const RECENTS_KEY = "recents_v1";
 const LAST_PATH_KEY = "lastProjectPath_v1";
+const LAST_NEW_PROJECT_PARENT_KEY = "lastNewProjectParent_v1";
 const SHORTCUTS_KEY = "shortcuts_v1";
 const CHAT_UI_KEY = "chatUi_v1";
 const SKIPPED_UPDATE_KEY = "skippedUpdateVersion_v1";
@@ -98,6 +99,42 @@ export async function setLastProjectPath(path: string | null): Promise<void> {
     return;
   }
   await prefs.setItem(LAST_PATH_KEY, path);
+}
+
+function parentDirOf(path: string): string | null {
+  const normalized = path.replace(/[/\\]+$/, "");
+  const idx = Math.max(
+    normalized.lastIndexOf("/"),
+    normalized.lastIndexOf("\\"),
+  );
+  if (idx <= 0) return null;
+  return normalized.slice(0, idx);
+}
+
+/**
+ * Parent folder last used for “New project” (where the project folder is created).
+ * Falls back to the parent of the last opened project so existing installs get a
+ * sensible default without forcing another picker.
+ */
+export async function getLastNewProjectParentFolder(): Promise<string | null> {
+  try {
+    const value = await prefs.getItem<string>(LAST_NEW_PROJECT_PARENT_KEY);
+    if (typeof value === "string" && value.trim()) return value.trim();
+  } catch {
+    /* fall through */
+  }
+  const lastProject = await getLastProjectPath();
+  return lastProject ? parentDirOf(lastProject) : null;
+}
+
+export async function setLastNewProjectParentFolder(
+  path: string | null,
+): Promise<void> {
+  if (!path?.trim()) {
+    await prefs.removeItem(LAST_NEW_PROJECT_PARENT_KEY);
+    return;
+  }
+  await prefs.setItem(LAST_NEW_PROJECT_PARENT_KEY, path.trim());
 }
 
 export function getShortcutBindings(): ShortcutBindings {

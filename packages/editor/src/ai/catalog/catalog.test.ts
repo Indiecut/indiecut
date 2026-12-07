@@ -24,6 +24,9 @@ describe("capability catalog", () => {
     assert.ok(ids.has("clip.audio"));
     assert.ok(ids.has("skill.image.generate"));
     assert.ok(ids.has("skill.sfx.generate"));
+    assert.ok(ids.has("skill.canvas.generate"));
+    assert.ok(ids.has("clip.canvas"));
+    assert.ok(ids.has("timeline.insertCanvas"));
     assert.ok(ids.has("captions.auto"));
   });
 
@@ -31,12 +34,15 @@ describe("capability catalog", () => {
     const bare = buildCapabilityIndex({});
     assert.ok(!bare.some((r) => r.skill === "image.generate"));
     assert.ok(!bare.some((r) => r.skill === "sfx.generate"));
+    assert.ok(!bare.some((r) => r.skill === "canvas.generate"));
     const gated = buildCapabilityIndex({
       imageGemini: true,
+      chatClaude: true,
       sfxElevenlabs: true,
     });
     assert.ok(gated.some((r) => r.skill === "image.generate"));
     assert.ok(gated.some((r) => r.skill === "sfx.generate"));
+    assert.ok(gated.some((r) => r.skill === "canvas.generate"));
   });
 
   it("describes a capability with JSON schema", async () => {
@@ -59,11 +65,12 @@ describe("capability catalog", () => {
     assert.doesNotMatch(recipe, /template catalog|500 templates/i);
   });
 
-  it("exposes exactly 7 Anthropic protocol tools", () => {
+  it("exposes exactly 8 Anthropic protocol tools", () => {
     const tools = getAnthropicTools();
-    assert.equal(tools.length, 7);
+    assert.equal(tools.length, 8);
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
+      "audio_analyze",
       "capabilities_list",
       "capability_describe",
       "document_patch",

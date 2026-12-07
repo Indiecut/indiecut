@@ -7,6 +7,7 @@ import {
   IconSkipForward,
 } from "../icons/Icons";
 import { formatTimecode, timelineDurationMs } from "../engine/time";
+import { parseAspectRatio } from "../project/resolveProjectCanvas";
 import { PreviewMaskOverlay } from "../preview/PreviewMaskOverlay";
 import { PreviewRemoveBgEyedropper } from "../preview/PreviewRemoveBgEyedropper";
 import { PreviewSelectionOverlay } from "../preview/PreviewSelectionOverlay";
@@ -14,10 +15,15 @@ import { usePreviewController } from "../preview/usePreviewController";
 import { useEditorStore } from "../store/editorStore";
 import "./PreviewPanel.css";
 
-function aspectCssValue(aspectRatio: string): string {
-  if (aspectRatio === "9:16") return "9 / 16";
-  if (aspectRatio === "1:1") return "1 / 1";
-  return "16 / 9";
+function aspectCssVars(aspectRatio: string): {
+  aspectRatio: string;
+  ["--preview-ar"]: string;
+} {
+  const parsed = parseAspectRatio(aspectRatio) ?? { w: 16, h: 9 };
+  return {
+    aspectRatio: `${parsed.w} / ${parsed.h}`,
+    ["--preview-ar"]: String(parsed.w / parsed.h),
+  };
 }
 
 export function PreviewPanel() {
@@ -75,7 +81,7 @@ export function PreviewPanel() {
         <div
           className="preview-panel__stage"
           ref={stageRef}
-          style={{ aspectRatio: aspectCssValue(aspectRatio) }}
+          style={aspectCssVars(aspectRatio)}
           aria-label="Preview stage"
           onDoubleClick={() => void toggleFullscreen()}
         >

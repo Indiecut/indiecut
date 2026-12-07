@@ -153,6 +153,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      // Keep WebGL / rAF alive while an external AI agent (Cursor, etc.) is focused.
+      backgroundThrottling: false,
     },
   });
 
@@ -216,12 +218,20 @@ handle("dialog:pickProjectFolder", async (event) => {
   return result.filePaths[0];
 });
 
-handle("dialog:createProjectFolder", async (event, suggestedName) => {
+handle("dialog:createProjectFolder", async (event, suggestedName, defaultParentPath) => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  const parent = await dialog.showOpenDialog(win ?? undefined, {
+  /** @type {Electron.OpenDialogOptions} */
+  const openOpts = {
     title: "Choose where to save the project",
     properties: ["openDirectory", "createDirectory"],
-  });
+  };
+  if (
+    typeof defaultParentPath === "string" &&
+    defaultParentPath.trim().length > 0
+  ) {
+    openOpts.defaultPath = defaultParentPath.trim();
+  }
+  const parent = await dialog.showOpenDialog(win ?? undefined, openOpts);
   if (parent.canceled || parent.filePaths.length === 0) return null;
 
   const safeName =
@@ -624,6 +634,12 @@ handle("ai:anthropicStream", async (event, opts) => {
     typeof opts?.system === "string" ? opts.system : "";
   const messages = Array.isArray(opts?.messages) ? opts.messages : [];
   const tools = Array.isArray(opts?.tools) ? opts.tools : undefined;
+  const maxTokens =
+    typeof opts?.maxTokens === "number" &&
+    Number.isFinite(opts.maxTokens) &&
+    opts.maxTokens > 0
+      ? Math.min(64_000, Math.floor(opts.maxTokens))
+      : 4096;
 
   const existing = anthropicStreams.get(streamId);
   if (existing) {
@@ -642,7 +658,7 @@ handle("ai:anthropicStream", async (event, opts) => {
   try {
     const body = {
       model,
-      max_tokens: 4096,
+      max_tokens: maxTokens,
       stream: true,
       system,
       messages,
@@ -755,7 +771,10 @@ handle("ai:anthropicStream", async (event, opts) => {
                   input = parsedInput;
                 }
               } catch {
-                input = {};
+                // Truncated tool JSON (often max_tokens mid-document_patch).
+                input = {
+                  __indiecut_tool_input_error: "truncated_or_invalid_json",
+                };
               }
               send({
                 streamId,
@@ -847,12 +866,53 @@ handle("ai:anthropicProbe", async (_event, opts) => {
   }
 });
 
+const {
+  getMcpStatus,
+  applyMcpConfig,
+  regenerateMcpToken,
+  bootMcpFromConfig,
+  stopMcpServer,
+} = require("./mcp/server.cjs");
+const {
+  setAnnouncedTools,
+  markRendererReady,
+  handleInvokeResult,
+} = require("./mcp/bridge.cjs");
+
+handle("mcp:getStatus", async () => getMcpStatus());
+
+handle("mcp:setEnabled", async (_event, enabled) => {
+  return applyMcpConfig({ enabled: Boolean(enabled) });
+});
+
+handle("mcp:setPort", async (_event, port) => {
+  const n = Number(port);
+  if (!Number.isInteger(n)) {
+    throw new Error("Port must be an integer");
+  }
+  return applyMcpConfig({ port: n });
+});
+
+handle("mcp:regenerateToken", async () => regenerateMcpToken());
+
+handle("mcp:announceTools", async (event, tools) => {
+  setAnnouncedTools(tools);
+  markRendererReady(event.sender);
+  return { ok: true };
+});
+
+handle("mcp:invokeResult", async (_event, payload) => {
+  handleInvokeResult(payload ?? {});
+  return { ok: true };
+});
+
 app.whenReady().then(() => {
   installContentSecurityPolicy();
   if (process.platform === "darwin" && app.dock && fssync.existsSync(APP_ICON)) {
     app.dock.setIcon(APP_ICON);
   }
   createWindow();
+  void bootMcpFromConfig();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -869,7 +929,12 @@ app.on("window-all-closed", () => {
     powerSaveBlocker.stop(exportSleepBlockerId);
   }
   exportSleepBlockerId = null;
+  void stopMcpServer();
   if (process.platform !== "darwin") {
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  void stopMcpServer();
 });

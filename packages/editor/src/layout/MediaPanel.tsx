@@ -126,6 +126,10 @@ function formatDuration(ms: number): string {
 export function MediaPanel() {
   const assetTab = useEditorStore((s) => s.assetTab);
   const setAssetTab = useEditorStore((s) => s.setAssetTab);
+  useEffect(() => {
+    // Drop removed tabs (e.g. former "Canvas") left in memory after HMR.
+    if (!(TABS as string[]).includes(assetTab)) setAssetTab("Media");
+  }, [assetTab, setAssetTab]);
   const setRecordDialogOpen = useEditorStore((s) => s.setRecordDialogOpen);
   const mediaIndex = useEditorStore((s) => s.project.mediaIndex);
   const projectPath = useEditorStore((s) => s.project.projectPath);

@@ -8,7 +8,20 @@ registerRecipe(
 
 Patch project display via document_patch target project:
 title, fps, width, height, resolutionMode (adapted|720p|1080p|2k), aspectRatio, colorSpace.
-Playhead: path playheadMs. Large resolution changes may need Confirm.`,
+Playhead: path playheadMs. Large resolution changes may need Confirm.
+
+## Canvas contract
+aspectRatio owns the active frame shape. Patching aspectRatio (or width/height/resolutionMode)
+auto-normalizes so width×height match (e.g. 9:16 + 1080p → 1080×1920).
+
+inspect(kind=project) also returns:
+- canvasWidth / canvasHeight / canvasOffsetX/Y
+- coordSpace { xMin, xMax, yMin, yMax } (centered origin, layout px)
+- safeZone { top, right, bottom, left } TikTok-ish insets in px
+- aspectMatched
+
+Place text/stickers using coordSpace + safeZone — not the raw host viewport.
+`,
 );
 
 registerCapability({
@@ -31,9 +44,16 @@ registerCapability({
   recipeRef: "project-display.md",
   constraints: [
     "Use document_patch with target=project",
+    "aspectRatio / width / height / resolutionMode are auto-normalized to stay consistent",
     "resolutionMode/size changes may reflow the canvas — risk review",
   ],
   examples: [
+    {
+      op: "set",
+      target: "project",
+      path: "aspectRatio",
+      value: "9:16",
+    },
     {
       op: "set",
       target: "project",

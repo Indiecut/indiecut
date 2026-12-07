@@ -164,6 +164,7 @@ async function pickProjectFolder(): Promise<string | null> {
 
 async function createProjectFolder(
   suggestedName?: string,
+  _defaultParentPath?: string | null,
 ): Promise<string | null> {
   const name = safeName(
     suggestedName ||
@@ -250,7 +251,7 @@ function resolveUnderProject(projectPath: string, relativePath: string): string 
 
 export function createWebPlatform(): IndieCutBridge {
   return {
-    version: "1.1.0-web",
+    version: "1.2.0-web",
     capabilities: {
       revealInFolder: false,
       openLocalPath: false,

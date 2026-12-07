@@ -37,6 +37,9 @@ export function AgentSteps({ steps, live }: AgentStepsProps) {
         </span>
         <span className="chat-agent-steps__body">
           <span className="chat-agent-steps__label">{label}</span>
+          {step.status === "error" && step.detail ? (
+            <span className="chat-agent-steps__detail">{step.detail}</span>
+          ) : null}
         </span>
       </div>
     </div>

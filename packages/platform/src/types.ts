@@ -1,6 +1,13 @@
 export interface IndieCutDialogBridge {
   pickProjectFolder: () => Promise<string | null>;
-  createProjectFolder: (suggestedName?: string) => Promise<string | null>;
+  /**
+   * Ask where to create a new project folder.
+   * `defaultParentPath` opens the picker at the last-used parent when provided.
+   */
+  createProjectFolder: (
+    suggestedName?: string,
+    defaultParentPath?: string | null,
+  ) => Promise<string | null>;
   pickMediaFiles: () => Promise<string[]>;
   pickExportFolder: () => Promise<string | null>;
 }
@@ -193,6 +200,8 @@ export interface IndieCutAiBridge {
       description: string;
       input_schema: Record<string, unknown>;
     }>;
+    /** Override Anthropic max_tokens (default 4096). */
+    maxTokens?: number;
   }) => Promise<void>;
   abortAnthropic: (streamId: string) => Promise<void>;
   /** Lightweight API-key check (desktop; avoids CORS). */
@@ -210,6 +219,48 @@ export interface IndieCutWindowBridge {
   onFullScreenChange: (listener: (fullScreen: boolean) => void) => () => void;
 }
 
+/** Local MCP server status (desktop Electron main). */
+export type IndieCutMcpStatus = {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  host: string;
+  url: string;
+  token: string;
+  error: string | null;
+};
+
+export type IndieCutMcpToolDef = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+
+export type IndieCutMcpInvokePayload = {
+  id: string;
+  toolName: string;
+  args: Record<string, unknown>;
+};
+
+export type IndieCutMcpInvokeResult = {
+  id: string;
+  result?: unknown;
+  error?: string;
+};
+
+/** Desktop-only local MCP server control + renderer invoke bridge. */
+export interface IndieCutMcpBridge {
+  getStatus: () => Promise<IndieCutMcpStatus>;
+  setEnabled: (enabled: boolean) => Promise<IndieCutMcpStatus>;
+  setPort: (port: number) => Promise<IndieCutMcpStatus>;
+  regenerateToken: () => Promise<IndieCutMcpStatus>;
+  announceTools: (tools: IndieCutMcpToolDef[]) => Promise<{ ok: boolean }>;
+  sendResult: (payload: IndieCutMcpInvokeResult) => Promise<{ ok: boolean }>;
+  onInvoke: (
+    listener: (payload: IndieCutMcpInvokePayload) => void,
+  ) => () => void;
+}
+
 export interface IndieCutBridge {
   version: string;
   dialog: IndieCutDialogBridge;
@@ -221,5 +272,7 @@ export interface IndieCutBridge {
   secrets?: IndieCutSecretsBridge;
   ai?: IndieCutAiBridge;
   window?: IndieCutWindowBridge;
+  /** Present only in the desktop Electron preload bridge. */
+  mcp?: IndieCutMcpBridge;
   getPathForFile: (file: File) => string;
 }

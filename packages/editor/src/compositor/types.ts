@@ -4,6 +4,7 @@ import type {
 } from "../engine/animatable";
 import type {
   BlendMode,
+  CanvasClipParams,
   Clip,
   CropRect,
   EffectClipParams,
@@ -108,10 +109,20 @@ export type ResolvedPreviewClip = {
   stickerId?: string;
   /** Relative path under /stickers/ for bundled pack. */
   stickerFile?: string;
-  kind: "video" | "image" | "text" | "caption" | "sticker" | "filter" | "effect";
+  kind:
+    | "video"
+    | "image"
+    | "text"
+    | "caption"
+    | "sticker"
+    | "canvas"
+    | "filter"
+    | "effect";
   /** Source media time in ms (inMs + remapped local); 0 for text/sticker/fx. */
   sourceMs: number;
   localMs: number;
+  /** Procedural canvas params — also on clip.canvas; mirrored for convenience. */
+  canvas?: CanvasClipParams;
   /** Active caption cue text (or other resolved overlay text). */
   resolvedText?: TextProps;
   /** Evaluated flat transform/opacity at localMs (visual layers). */

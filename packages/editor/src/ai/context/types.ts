@@ -5,6 +5,8 @@ export type AiSkillId =
   | "timeline"
   | "image.generate"
   | "image.editFrame"
+  | "canvas.generate"
+  | "canvas.remix"
   | "voice.generate"
   | "sfx.generate"
   | "captions.auto"

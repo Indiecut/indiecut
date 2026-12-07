@@ -48,6 +48,7 @@ const PLANNER_SYSTEM = [
   "- what's nearby / around here → inspect_local + local_skim (skimWindowMs ~6000).",
   "- broad timeline overview → inspect_broad + local_skim (larger window).",
   "- generate image/voice/sfx/captions → skill; slices [session, skills]; wantVision only if editing a frame.",
+  "- HUD / reticle / animated overlay / glitch VHS / kinetic lower-third / procedural canvas layer → skill canvas.generate (or canvas.remix for an existing canvas clip); slices [session, skills].",
   '- AI sticker / cutout / die-cut / transparent-background / infographic (calendar, pie chart, diagram, etc. — drawn overlay, not a bundled kinetic id) → skill image.generate with asSticker; slices [session, skills].',
   "- look/looks/frame/preview questions → vision; wantVision true; slices [session] (+ target if deixis).",
   "- Do not request skim unless needed. Prefer selection when scene.selection is non-empty and the user refers to this/that/selected.",

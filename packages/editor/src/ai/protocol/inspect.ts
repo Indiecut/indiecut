@@ -1,33 +1,102 @@
 import { buildTimelineSkim } from "../context/assembleContextPack";
 import { summarizeTextProps } from "../context/textSummary";
 import { timelineDurationMs } from "../../engine/time";
-import type { Clip } from "../../project/types";
+import { loadEffectManifest } from "../../effects/manifest";
+import { loadFilterManifest } from "../../filters/manifest";
+import type {
+  AnimatableProperty,
+  CaptionCue,
+  Clip,
+} from "../../project/types";
+import { resolveProjectCanvas } from "../../project/resolveProjectCanvas";
 import { findClip, getEditorStore } from "../../store/editorStore";
 import { loadStickerManifest } from "../../stickers/manifest";
+import { loadTransitionManifest } from "../../transitions/manifest";
 import type { ToolResult } from "../tools/types";
 
-function keyedLeaves(clip: Clip): string[] {
-  const keyed: string[] = [];
-  const check = (path: string, prop?: { keyframes?: unknown[] }) => {
-    if (prop?.keyframes && prop.keyframes.length > 0) keyed.push(path);
+type KeyframeLeaf = {
+  path: string;
+  staticValue: number;
+  keyframes: Array<{
+    timeOffsetMs: number;
+    value: number;
+    easingPresetId?: string;
+  }>;
+};
+
+function animLeaf(
+  path: string,
+  prop?: AnimatableProperty<number>,
+): KeyframeLeaf | null {
+  if (!prop) return null;
+  const keyframes = (prop.keyframes ?? []).map((k) => ({
+    timeOffsetMs: k.timeOffsetMs,
+    value: k.value,
+    ...(k.easingPresetId ? { easingPresetId: k.easingPresetId } : {}),
+  }));
+  return {
+    path,
+    staticValue: prop.staticValue,
+    keyframes,
   };
-  if (clip.transform) {
-    check("transform.x", clip.transform.x);
-    check("transform.y", clip.transform.y);
-    check("transform.scaleX", clip.transform.scaleX);
-    check("transform.scaleY", clip.transform.scaleY);
-    check("transform.rotation", clip.transform.rotation);
-  }
-  check("opacity", clip.opacity);
-  check("audio.volumeDb", clip.audio?.volumeDb);
-  check("adjust.brightness", clip.adjust?.brightness);
-  check("adjust.contrast", clip.adjust?.contrast);
-  check("adjust.saturation", clip.adjust?.saturation);
-  check("adjust.hue", clip.adjust?.hue);
-  return keyed;
 }
 
-function sanitizeClip(clip: Clip): Record<string, unknown> {
+function keyedDetails(clip: Clip): KeyframeLeaf[] {
+  const out: KeyframeLeaf[] = [];
+  const push = (path: string, prop?: AnimatableProperty<number>) => {
+    const leaf = animLeaf(path, prop);
+    if (leaf && leaf.keyframes.length > 0) out.push(leaf);
+  };
+  if (clip.transform) {
+    push("transform.x", clip.transform.x);
+    push("transform.y", clip.transform.y);
+    push("transform.scaleX", clip.transform.scaleX);
+    push("transform.scaleY", clip.transform.scaleY);
+    push("transform.rotation", clip.transform.rotation);
+  }
+  push("opacity", clip.opacity);
+  push("audio.volumeDb", clip.audio?.volumeDb);
+  push("adjust.brightness", clip.adjust?.brightness);
+  push("adjust.contrast", clip.adjust?.contrast);
+  push("adjust.saturation", clip.adjust?.saturation);
+  push("adjust.hue", clip.adjust?.hue);
+  push("filter.strength", clip.filter?.strength);
+  push("effect.intensity", clip.effect?.intensity);
+  return out;
+}
+
+function summarizeCue(cue: CaptionCue): Record<string, unknown> {
+  return {
+    id: cue.id,
+    startMs: cue.startMs,
+    endMs: cue.endMs,
+    text: cue.text,
+    hidden: cue.hidden,
+    position: cue.position,
+    offsetX: cue.offsetX,
+    offsetY: cue.offsetY,
+    wrapWidth: cue.wrapWidth,
+    style: cue.style ? summarizeTextProps({ content: "", ...cue.style }) : undefined,
+  };
+}
+
+const DEFAULT_CUE_LIMIT = 40;
+
+function sanitizeClip(
+  clip: Clip,
+  opts?: {
+    cueOffset?: number;
+    cueLimit?: number;
+    /** Include full canvas program (clip/selection inspect). Skim keeps length only. */
+    includeCanvasCode?: boolean;
+  },
+): Record<string, unknown> {
+  const keyed = keyedDetails(clip);
+  const cueOffset = Math.max(0, opts?.cueOffset ?? 0);
+  const cueLimit = Math.max(1, opts?.cueLimit ?? DEFAULT_CUE_LIMIT);
+  const cues = clip.caption?.cues ?? [];
+  const cueSlice = cues.slice(cueOffset, cueOffset + cueLimit);
+
   return {
     id: clip.id,
     kind: clip.kind,
@@ -54,17 +123,50 @@ function sanitizeClip(clip: Clip): Record<string, unknown> {
     animation: clip.animation ?? null,
     audio: clip.audio
       ? {
-          volumeDb: clip.audio.volumeDb?.staticValue,
-          fadeInMs: clip.audio.fadeInMs,
-          fadeOutMs: clip.audio.fadeOutMs,
+          volumeDb: clip.audio.volumeDb?.staticValue ?? 0,
+          fadeInMs: clip.audio.fadeInMs ?? 0,
+          fadeOutMs: clip.audio.fadeOutMs ?? 0,
+          pitchSemitones: clip.audio.pitchSemitones ?? 0,
         }
       : undefined,
     adjust: clip.adjust
       ? {
-          brightness: clip.adjust.brightness?.staticValue,
-          contrast: clip.adjust.contrast?.staticValue,
-          saturation: clip.adjust.saturation?.staticValue,
-          hue: clip.adjust.hue?.staticValue,
+          brightness: clip.adjust.brightness?.staticValue ?? 0,
+          contrast: clip.adjust.contrast?.staticValue ?? 0,
+          saturation: clip.adjust.saturation?.staticValue ?? 0,
+          hue: clip.adjust.hue?.staticValue ?? 0,
+        }
+      : undefined,
+    filter: clip.filter
+      ? {
+          lutId: clip.filter.lutId,
+          strength: clip.filter.strength?.staticValue ?? 1,
+          category: clip.filter.category,
+        }
+      : undefined,
+    effect: clip.effect
+      ? {
+          effectId: clip.effect.effectId,
+          intensity: clip.effect.intensity?.staticValue ?? 1,
+        }
+      : undefined,
+    transition: clip.transition
+      ? {
+          presetId: clip.transition.presetId,
+          durationMs: clip.transition.durationMs,
+          direction: clip.transition.direction,
+          intensity: clip.transition.intensity,
+        }
+      : undefined,
+    canvas: clip.canvas
+      ? {
+          name: clip.canvas.name,
+          category: clip.canvas.category,
+          presetId: clip.canvas.presetId,
+          params: clip.canvas.params,
+          codeLength: clip.canvas.code.length,
+          ...(opts?.includeCanvasCode ? { code: clip.canvas.code } : {}),
+          runtimeError: clip.canvas.runtimeError ?? null,
         }
       : undefined,
     removeBg: clip.removeBg
@@ -75,8 +177,28 @@ function sanitizeClip(clip: Clip): Record<string, unknown> {
     speed: clip.speed,
     reversed: clip.reversed,
     muteAudio: clip.muteAudio,
-    captionCueCount: clip.caption?.cues?.length,
-    keyedPaths: keyedLeaves(clip),
+    caption: clip.caption
+      ? {
+          cueCount: cues.length,
+          cueOffset,
+          cueLimit,
+          cuesTruncated: cueOffset + cueSlice.length < cues.length,
+          cues: cueSlice.map(summarizeCue),
+          position: clip.caption.position,
+          offsetX: clip.caption.offsetX,
+          offsetY: clip.caption.offsetY,
+          wrapWidth: clip.caption.wrapWidth,
+          speed: clip.caption.speed,
+          display: clip.caption.display,
+          style: summarizeTextProps({
+            content: "",
+            ...clip.caption.style,
+          }),
+        }
+      : undefined,
+    captionCueCount: cues.length,
+    keyedPaths: keyed.map((k) => k.path),
+    keyframes: keyed,
   };
 }
 
@@ -86,6 +208,14 @@ export async function executeInspect(
   const kind = typeof input.kind === "string" ? input.kind : "selection";
   const state = getEditorStore();
   const project = state.project;
+  const cueOffset =
+    typeof input.cueOffset === "number" && Number.isFinite(input.cueOffset)
+      ? Math.max(0, Math.floor(input.cueOffset))
+      : 0;
+  const cueLimit =
+    typeof input.cueLimit === "number" && Number.isFinite(input.cueLimit)
+      ? Math.max(1, Math.min(200, Math.floor(input.cueLimit)))
+      : DEFAULT_CUE_LIMIT;
 
   if (kind === "selection") {
     const ids = state.selectedClipIds.length
@@ -102,7 +232,11 @@ export async function executeInspect(
           trackType: found.track.type,
           locked: found.track.locked,
           hidden: found.track.hidden,
-          clip: sanitizeClip(found.clip),
+          clip: sanitizeClip(found.clip, {
+            cueOffset,
+            cueLimit,
+            includeCanvasCode: true,
+          }),
         };
       })
       .filter(Boolean);
@@ -139,12 +273,17 @@ export async function executeInspect(
         trackType: found.track.type,
         locked: found.track.locked,
         hidden: found.track.hidden,
-        clip: sanitizeClip(found.clip),
+        clip: sanitizeClip(found.clip, {
+          cueOffset,
+          cueLimit,
+          includeCanvasCode: true,
+        }),
       },
     };
   }
 
   if (kind === "project") {
+    const canvas = resolveProjectCanvas(project);
     return {
       ok: true,
       summary: "Project spec",
@@ -160,6 +299,13 @@ export async function executeInspect(
         colorSpace: project.colorSpace,
         durationMs: timelineDurationMs(project.tracks),
         playheadMs: project.playheadMs,
+        canvasWidth: canvas.canvasWidth,
+        canvasHeight: canvas.canvasHeight,
+        canvasOffsetX: canvas.offsetX,
+        canvasOffsetY: canvas.offsetY,
+        coordSpace: canvas.coordSpace,
+        safeZone: canvas.safeZone,
+        aspectMatched: canvas.aspectMatched,
       },
     };
   }
@@ -233,7 +379,9 @@ export async function executeInspect(
         hidden: track.hidden,
         muted: track.muted,
         solo: track.solo,
-        clips: track.clips.map(sanitizeClip),
+        clips: track.clips.map((c) =>
+          sanitizeClip(c, { cueOffset, cueLimit }),
+        ),
       },
     };
   }
@@ -252,13 +400,67 @@ export async function executeInspect(
     };
   }
 
+  if (kind === "transitions") {
+    const manifest = await loadTransitionManifest();
+    const transitions = manifest.transitions.map((t) => ({
+      id: t.id,
+      name: t.name,
+      category: t.category,
+      defaultDurationMs: t.defaultDurationMs,
+      direction: t.direction,
+      tags: t.tags,
+    }));
+    return {
+      ok: true,
+      summary: `${transitions.length} transitions`,
+      data: { kind, transitions },
+    };
+  }
+
+  if (kind === "filters") {
+    const manifest = await loadFilterManifest();
+    const filters = manifest.filters.map((f) => ({
+      id: f.id,
+      name: f.name,
+      category: f.category,
+      tags: f.tags,
+    }));
+    return {
+      ok: true,
+      summary: `${filters.length} filters`,
+      data: { kind, filters },
+    };
+  }
+
+  if (kind === "effects") {
+    const manifest = await loadEffectManifest();
+    const effects = manifest.effects.map((e) => ({
+      id: e.id,
+      name: e.name,
+      category: e.category,
+      defaultDurationMs: e.defaultDurationMs,
+      tags: e.tags,
+    }));
+    return {
+      ok: true,
+      summary: `${effects.length} effects`,
+      data: { kind, effects },
+    };
+  }
+
   if (kind === "media") {
     const media = project.mediaIndex.map((m) => ({
       id: m.id,
       name: m.name,
       kind: m.kind,
       durationMs: m.durationMs,
+      width: m.width,
+      height: m.height,
+      hasAudio: m.hasAudio,
+      hasTranscript: Boolean(m.transcriptPath),
+      fps: undefined as number | undefined,
       favorite: m.favorite,
+      importStatus: m.importStatus,
     }));
     return {
       ok: true,
@@ -281,6 +483,9 @@ export async function executeInspect(
         "skim",
         "track",
         "stickers",
+        "transitions",
+        "filters",
+        "effects",
         "media",
       ],
     },

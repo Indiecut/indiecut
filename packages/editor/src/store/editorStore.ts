@@ -34,6 +34,10 @@ import type { ExportProgress, ExportSettings } from "../export/types";
 import { isCloudAiAvailable } from "../ai/isCloudAiAvailable";
 import { saveChatUiPrefs } from "../prefs/appPrefs";
 import { createEmptyProject } from "../project/createProject";
+import {
+  alignProjectSizeToAspect,
+  normalizeProjectSize,
+} from "../project/resolveProjectCanvas";
 import type {
   AssetTab,
   Clip,
@@ -171,6 +175,12 @@ export type EditorState = {
   isPlaying: boolean;
   previewFitMode: PreviewFitMode;
   isScrubbing: boolean;
+  /** True during scrub/move/trim pointer gestures (MCP interrupt idle check). */
+  timelineGestureActive: boolean;
+  /** External MCP agent holds timeline control (refcount > 0). */
+  mcpControlActive: boolean;
+  /** User interrupted MCP control; agent blocked while user is gesturing. */
+  mcpControlInterrupted: boolean;
   timelinePxPerSec: number;
   magnetEnabled: boolean;
   /** Close gaps on main (`video`) track delete/Q/W when on. */
@@ -325,6 +335,10 @@ export type EditorState = {
   setPreviewFitMode: (mode: PreviewFitMode) => void;
   cyclePreviewAspect: () => void;
   setScrubbing: (scrubbing: boolean) => void;
+  setTimelineGestureActive: (active: boolean) => void;
+  setMcpControlActive: (active: boolean) => void;
+  setMcpControlInterrupted: (interrupted: boolean) => void;
+  interruptMcpControl: () => void;
 
   setTimelinePxPerSec: (px: number) => void;
   setMagnetEnabled: (enabled: boolean) => void;
@@ -399,15 +413,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isPlaying: false,
   previewFitMode: "fit",
   isScrubbing: false,
+  timelineGestureActive: false,
+  mcpControlActive: false,
+  mcpControlInterrupted: false,
   timelinePxPerSec: TIMELINE_PX_PER_SEC_DEFAULT,
   magnetEnabled: true,
   mainTrackMagnetEnabled: true,
   history: createHistoryState(),
   clipboard: [],
 
-  setProject: (project) =>
+  setProject: (project) => {
+    const aligned = alignProjectSizeToAspect(project);
     set({
-      project: touch(project),
+      project: touch({ ...project, ...aligned }),
       history: clearHistory(),
       selectedClipId: null,
       selectedClipIds: [],
@@ -426,14 +444,32 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       keyframeDrawerMode: "dope",
       focusedAnimatablePath: null,
       cropDialogOpen: false,
-    }),
+    });
+  },
 
   patchProject: (partial) => {
     const { project } = get();
+    const sizeTouched =
+      partial.aspectRatio !== undefined ||
+      partial.width !== undefined ||
+      partial.height !== undefined ||
+      partial.resolutionMode !== undefined;
+    const normalized = sizeTouched
+      ? normalizeProjectSize(
+          {
+            aspectRatio: partial.aspectRatio,
+            width: partial.width,
+            height: partial.height,
+            resolutionMode: partial.resolutionMode,
+          },
+          project,
+        )
+      : null;
     set({
       project: touch({
         ...project,
         ...partial,
+        ...(normalized ?? {}),
         version: partial.version ?? project.version,
         tracks: partial.tracks ?? project.tracks,
         mediaIndex: partial.mediaIndex ?? project.mediaIndex,
@@ -1227,6 +1263,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setScrubbing: (scrubbing) => set({ isScrubbing: scrubbing }),
+
+  setTimelineGestureActive: (active) => set({ timelineGestureActive: active }),
+
+  setMcpControlActive: (active) => set({ mcpControlActive: active }),
+
+  setMcpControlInterrupted: (interrupted) =>
+    set({ mcpControlInterrupted: interrupted }),
+
+  interruptMcpControl: () => {
+    const { mcpControlActive, mcpControlInterrupted } = get();
+    if (!mcpControlActive && !mcpControlInterrupted) return;
+    set({ mcpControlInterrupted: true });
+  },
 
   setTimelinePxPerSec: (px) => set({ timelinePxPerSec: clampZoom(px) }),
 
