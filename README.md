@@ -21,7 +21,7 @@ Built with Electron, React, and Vite, this open-source CapCut substitute is an *
 **Website:** [indiecut.io](https://indiecut.io)  
 **Discord:** [discord.gg/fMKJqPsBan](https://discord.gg/fMKJqPsBan)  
 **Source:** [github.com/Indiecut/indiecut](https://github.com/Indiecut/indiecut)  
-**Version:** 1.1.0  
+**Version:** 1.2.0  
 **License:** [MIT](LICENSE)
 
 ## Why Use IndieCut?
@@ -34,12 +34,24 @@ Built with Electron, React, and Vite, this open-source CapCut substitute is an *
 ## Features
 
 - AI chat that creates and edits projects - story, visuals, voiceover, SFX, and overlays on the timeline
+- **MCP agent bridge (desktop)** - let Cursor and other local agents inspect and edit the open project
 - Video, audio, text, stickers, captions, and effects in a multi-track timeline
 - Canvas preview with 3D plane controls, masks, blend modes, and transformations
 - 500 editable text templates and 500 kinetic SVG stickers
 - Speech assistants and captions (on-device via Transformers.js + ONNX Runtime)
 - Text animations, filters (LUTs), sound effects, and transitions
 - Export using the web build (download/save picker) or Electron packaging (`electron-builder`)
+
+### Connect an AI agent (MCP)
+
+Desktop only. IndieCut can host a local [Model Context Protocol](https://modelcontextprotocol.io) server so tools like Cursor edit the open project.
+
+1. Open **Settings → AI → Agent**.
+2. Enable the local MCP server (default port `41234`).
+3. Click **Copy MCP config** and paste it into your agent’s MCP settings.
+4. Keep IndieCut open while the agent runs tools (inspect, timeline edits, frame capture, and more).
+
+The server binds to `127.0.0.1` only and requires a Bearer token. It stays off until you enable it.
 
 ## AI in action
 
@@ -120,7 +132,7 @@ The output ends up in `apps/web/dist`; use your preferred static host to serve t
 **Ship a release**
 
 1. When necessary, raise the `"version"` in the root and workspace `package.json` files
-2. Commit, then tag: `git tag v1.1.0 && git push origin v1.1.0`
+2. Commit, then tag: `git tag v1.2.0 && git push origin v1.2.0`
 3. Installers for Mac and Windows are created by the [Release](.github/workflows/release.yml) workflow and published on that tag
 
 **Build locally**
