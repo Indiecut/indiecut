@@ -1,6 +1,13 @@
 export interface IndieCutDialogBridge {
   pickProjectFolder: () => Promise<string | null>;
-  createProjectFolder: (suggestedName?: string) => Promise<string | null>;
+  /**
+   * Ask where to create a new project folder.
+   * `defaultParentPath` opens the picker at the last-used parent when provided.
+   */
+  createProjectFolder: (
+    suggestedName?: string,
+    defaultParentPath?: string | null,
+  ) => Promise<string | null>;
   pickMediaFiles: () => Promise<string[]>;
   pickExportFolder: () => Promise<string | null>;
 }

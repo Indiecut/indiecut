@@ -164,6 +164,7 @@ async function pickProjectFolder(): Promise<string | null> {
 
 async function createProjectFolder(
   suggestedName?: string,
+  _defaultParentPath?: string | null,
 ): Promise<string | null> {
   const name = safeName(
     suggestedName ||

@@ -4,8 +4,12 @@ contextBridge.exposeInMainWorld("indiecut", {
   version: "1.1.0",
   dialog: {
     pickProjectFolder: () => ipcRenderer.invoke("dialog:pickProjectFolder"),
-    createProjectFolder: (suggestedName) =>
-      ipcRenderer.invoke("dialog:createProjectFolder", suggestedName),
+    createProjectFolder: (suggestedName, defaultParentPath) =>
+      ipcRenderer.invoke(
+        "dialog:createProjectFolder",
+        suggestedName,
+        defaultParentPath,
+      ),
     pickMediaFiles: () => ipcRenderer.invoke("dialog:pickMediaFiles"),
     pickExportFolder: () => ipcRenderer.invoke("dialog:pickExportFolder"),
   },

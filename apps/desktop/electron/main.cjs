@@ -218,12 +218,20 @@ handle("dialog:pickProjectFolder", async (event) => {
   return result.filePaths[0];
 });
 
-handle("dialog:createProjectFolder", async (event, suggestedName) => {
+handle("dialog:createProjectFolder", async (event, suggestedName, defaultParentPath) => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  const parent = await dialog.showOpenDialog(win ?? undefined, {
+  /** @type {Electron.OpenDialogOptions} */
+  const openOpts = {
     title: "Choose where to save the project",
     properties: ["openDirectory", "createDirectory"],
-  });
+  };
+  if (
+    typeof defaultParentPath === "string" &&
+    defaultParentPath.trim().length > 0
+  ) {
+    openOpts.defaultPath = defaultParentPath.trim();
+  }
+  const parent = await dialog.showOpenDialog(win ?? undefined, openOpts);
   if (parent.canceled || parent.filePaths.length === 0) return null;
 
   const safeName =

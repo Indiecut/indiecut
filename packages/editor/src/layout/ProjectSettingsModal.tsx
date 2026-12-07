@@ -6,6 +6,10 @@ import type {
 } from "../project/types";
 import { sizeForAspectAndMode } from "../project/resolveProjectCanvas";
 import { createProjectAt, saveProjectNow } from "../project/session";
+import {
+  getLastNewProjectParentFolder,
+  setLastNewProjectParentFolder,
+} from "../prefs/appPrefs";
 import { useEditorStore } from "../store/editorStore";
 import "./ProjectSettingsModal.css";
 import { getPlatform } from "@indiecut/platform";
@@ -45,6 +49,49 @@ function draftFromStore(): Draft {
   };
 }
 
+function pathSep(path: string): string {
+  return path.includes("\\") && !path.includes("/") ? "\\" : "/";
+}
+
+function dirnameOf(path: string): string | null {
+  const normalized = path.replace(/[/\\]+$/, "");
+  const idx = Math.max(
+    normalized.lastIndexOf("/"),
+    normalized.lastIndexOf("\\"),
+  );
+  if (idx <= 0) return null;
+  return normalized.slice(0, idx);
+}
+
+function joinPath(parent: string, name: string): string {
+  const sep = pathSep(parent);
+  return `${parent.replace(/[/\\]+$/, "")}${sep}${name}`;
+}
+
+function safeFolderName(name: string): string {
+  return name.replace(/[/\\?%*:|"<>]/g, "-").trim() || "Untitled";
+}
+
+/** Prefer a free folder under `parent` (matches Electron createProjectFolder). */
+async function resolveUniqueProjectPath(
+  parent: string,
+  name: string,
+): Promise<string> {
+  const bridge = getPlatform();
+  const safe = safeFolderName(name);
+  let candidate = joinPath(parent, safe);
+  if (!bridge?.fs?.pathExists) return candidate;
+
+  let suffix = 2;
+  while (true) {
+    const jsonPath = joinPath(candidate, "project.json");
+    const exists = await bridge.fs.pathExists(jsonPath);
+    if (!exists) return candidate;
+    candidate = joinPath(parent, `${safe} (${suffix})`);
+    suffix += 1;
+  }
+}
+
 export function ProjectSettingsModal() {
   const open = useEditorStore((s) => s.settingsOpen);
   const mode = useEditorStore((s) => s.projectSettingsMode);
@@ -57,16 +104,54 @@ export function ProjectSettingsModal() {
   const isCreate = mode === "create";
 
   useEffect(() => {
-    if (open) {
-      setDraft(isCreate ? emptyDraft() : draftFromStore());
-      setError(null);
-    }
+    if (!open) return;
+    let cancelled = false;
+
+    const load = async () => {
+      if (!isCreate) {
+        if (!cancelled) {
+          setDraft(draftFromStore());
+          setError(null);
+        }
+        return;
+      }
+
+      const next = emptyDraft();
+      const parent = await getLastNewProjectParentFolder();
+      if (parent) {
+        next.projectPath = await resolveUniqueProjectPath(parent, next.title);
+      }
+      if (!cancelled) {
+        setDraft(next);
+        setError(null);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
   }, [open, isCreate]);
 
   if (!open) return null;
 
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
+  };
+
+  const updateTitle = (title: string) => {
+    setDraft((d) => {
+      if (!isCreate || !d.projectPath) {
+        return { ...d, title };
+      }
+      const parent = dirnameOf(d.projectPath);
+      if (!parent) return { ...d, title };
+      return {
+        ...d,
+        title,
+        projectPath: joinPath(parent, safeFolderName(title)),
+      };
+    });
   };
 
   const onResolutionChange = (modeValue: ResolutionMode) => {
@@ -103,11 +188,21 @@ export function ProjectSettingsModal() {
       // New project always creates a fresh folder. Editing an existing
       // project with no path yet also creates; otherwise pick a folder.
       if (isCreate || !draft.projectPath) {
-        path = await bridge.dialog.createProjectFolder(suggested);
+        const defaultParent =
+          dirnameOf(draft.projectPath) ??
+          (await getLastNewProjectParentFolder());
+        path = await bridge.dialog.createProjectFolder(
+          suggested,
+          defaultParent,
+        );
       } else {
         path = await bridge.dialog.pickProjectFolder();
       }
-      if (path) update("projectPath", path);
+      if (path) {
+        update("projectPath", path);
+        const parent = dirnameOf(path);
+        if (parent) await setLastNewProjectParentFolder(parent);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not pick folder");
     }
@@ -136,8 +231,25 @@ export function ProjectSettingsModal() {
         if (!nextPath) {
           throw new Error("Choose a folder to save the new project.");
         }
+        const parent = dirnameOf(nextPath);
+        if (!parent) {
+          throw new Error("Choose a folder to save the new project.");
+        }
         // Fresh project only — never copy the currently open timeline/media.
-        await createProjectAt(nextPath, patch);
+        // Keep the browsed/prefilled path when free; otherwise bump the name.
+        let resolvedPath = nextPath;
+        const bridge = getPlatform();
+        if (
+          bridge?.fs?.pathExists &&
+          (await bridge.fs.pathExists(joinPath(nextPath, "project.json")))
+        ) {
+          resolvedPath = await resolveUniqueProjectPath(parent, patch.title);
+        }
+        await createProjectAt(resolvedPath, {
+          ...patch,
+          projectPath: resolvedPath,
+        });
+        await setLastNewProjectParentFolder(parent);
       } else if (nextPath && nextPath !== currentPath) {
         await createProjectAt(nextPath, {
           ...useEditorStore.getState().project,
@@ -189,7 +301,7 @@ export function ProjectSettingsModal() {
               <input
                 className="project-settings__input"
                 value={draft.title}
-                onChange={(e) => update("title", e.target.value)}
+                onChange={(e) => updateTitle(e.target.value)}
               />
             </label>
 
