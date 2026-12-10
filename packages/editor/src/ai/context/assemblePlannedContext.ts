@@ -2,15 +2,10 @@ import { timelineDurationMs } from "../../engine/time";
 import type { ClipKind } from "../../project/types";
 import { findClip, getEditorStore } from "../../store/editorStore";
 import {
+  getLiveCatalogBuildOpts,
   listAvailableSkills,
 } from "../catalog";
 import type { ChatMessage } from "../persistence/chatTranscript";
-import {
-  hasAnthropicKey,
-  hasElevenLabsSfx,
-  hasElevenLabsVoice,
-  hasGeminiKey,
-} from "../secrets/aiSecrets";
 import {
   buildTimelineSkim,
   summarizeClip,
@@ -154,15 +149,9 @@ export function assemblePlannedContext(
 
   let availableSkills: AiSkillId[] | null = null;
   if (sliceSet.has("skills")) {
-    const catalogOpts = {
-      imageGemini: hasGeminiKey(),
-      chatClaude: hasAnthropicKey(),
-      voiceElevenlabs: hasElevenLabsVoice(),
-      sfxElevenlabs: hasElevenLabsSfx(),
-    };
     availableSkills = [
       "timeline",
-      ...listAvailableSkills(catalogOpts),
+      ...listAvailableSkills(getLiveCatalogBuildOpts()),
     ];
   }
 

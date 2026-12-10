@@ -53,6 +53,14 @@ describe("dispatchMcpTool", () => {
     assert.ok(names.includes("capture_storyboard"));
   });
 
+  it("exposes asSticker on skill_run for AI cutouts", () => {
+    const skillRun = getMcpToolDefinitions().find((d) => d.name === "skill_run");
+    assert.ok(skillRun);
+    const props = skillRun.inputSchema.properties as Record<string, unknown>;
+    assert.ok(props.asSticker);
+    assert.match(skillRun.description, /asSticker/);
+  });
+
   it("patches via document_patch with one undo entry", async () => {
     seed();
     const beforeUndo = getEditorStore().history.undoStack.length;

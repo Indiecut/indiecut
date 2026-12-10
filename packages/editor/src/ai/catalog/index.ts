@@ -16,6 +16,7 @@ export {
 export {
   ensureCatalogLoaded,
   markCatalogLoaded,
+  getLiveCatalogBuildOpts,
   buildCapabilityIndex,
   listAvailableDomains,
   listAvailableSkills,

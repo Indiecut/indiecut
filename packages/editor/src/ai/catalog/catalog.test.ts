@@ -45,6 +45,15 @@ describe("capability catalog", () => {
     assert.ok(gated.some((r) => r.skill === "canvas.generate"));
   });
 
+  it("describes image.generate with asSticker for AI stickers", async () => {
+    const desc = await describeCapability("skill.image.generate");
+    assert.ok(desc);
+    const schema = JSON.stringify(desc.schema);
+    assert.match(schema, /asSticker/);
+    const constraints = JSON.stringify(desc.constraints ?? []);
+    assert.match(constraints, /asSticker/);
+  });
+
   it("describes a capability with JSON schema", async () => {
     const desc = await describeCapability("clip.transform");
     assert.ok(desc);

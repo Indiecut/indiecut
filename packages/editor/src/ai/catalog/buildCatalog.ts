@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  hasAnthropicKey,
+  hasElevenLabsSfx,
+  hasElevenLabsVoice,
+  hasGeminiKey,
+} from "../secrets/aiSecrets";
 import { listRegisteredCapabilities } from "./register";
 import type {
   CapabilityDefinition,
@@ -7,6 +13,16 @@ import type {
 } from "./types";
 
 let domainsLoaded = false;
+
+/** Live Settings → AI key gates for capability catalogs (chat + MCP). */
+export function getLiveCatalogBuildOpts(): CatalogBuildOpts {
+  return {
+    imageGemini: hasGeminiKey(),
+    chatClaude: hasAnthropicKey(),
+    voiceElevenlabs: hasElevenLabsVoice(),
+    sfxElevenlabs: hasElevenLabsSfx(),
+  };
+}
 
 /** Ensure domain modules have registered (idempotent). */
 export async function ensureCatalogLoaded(): Promise<void> {

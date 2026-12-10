@@ -53,12 +53,7 @@ import {
   type PendingPlan,
 } from "../tools/confirmGate";
 import { writeActionThumb } from "../tools/actionThumbs";
-import {
-  hasAnthropicKey,
-  hasElevenLabsSfx,
-  hasElevenLabsVoice,
-  hasGeminiKey,
-} from "../secrets/aiSecrets";
+import { getLiveCatalogBuildOpts } from "../catalog/buildCatalog";
 import { progressTitleFromText } from "./progressTitle";
 import {
   buildAskSystemPrompt,
@@ -771,15 +766,7 @@ export async function runChatTurn(
 
   const interactionMode: ChatInteractionMode =
     opts.mode === "ask" ? "ask" : "agent";
-  const imageGemini = hasGeminiKey();
-  const voiceElevenlabs = hasElevenLabsVoice();
-  const sfxElevenlabs = hasElevenLabsSfx();
-  const catalogOpts = {
-    imageGemini,
-    chatClaude: hasAnthropicKey(),
-    voiceElevenlabs,
-    sfxElevenlabs,
-  };
+  const catalogOpts = getLiveCatalogBuildOpts();
   const system = [
     interactionMode === "ask"
       ? buildAskSystemPrompt()

@@ -18,8 +18,9 @@ CRITICAL WORKFLOW — follow this every time; do not guess APIs:
      insertMedia supports audio/video/image + loopCount for ambience beds.
      insertCanvas places a procedural overlay via presetId (tactical_hud|kinetic_lower_third|spectrum_halo|vhs_camcorder) or validated code.
      Canvas programs may draw project media with utils.getImage(mediaId) (null-check). Set canvas.params.mediaId or mediaIds; optional mediaAtMs for video stills.
-   - skill_run — gated generation when keys are configured in-app: image.* (Gemini), voice/sfx (ElevenLabs), captions.auto, canvas.generate/remix (Anthropic/Claude — same key as chat)
-     voice.generate: TTS then word-level STT by default (alignWords:true). Returns sequence-absolute words[] + mediaWords[]; transcript is saved on the media (inspect kind=media → hasTranscript). Does NOT auto-create caption clips — use captions.auto or document_patch if you need on-screen subtitles.
+   - skill_run — gated generation when keys are configured in-app: image.* (Gemini), voice/sfx (ElevenLabs), captions.auto, canvas.generate/remix (Anthropic/Claude — same key as chat). capabilities_list only shows skills whose keys are present.
+     image.generate: stills/graphics. For sticker, cutout, die-cut, transparent/no-background graphic, OR overlay infographic (calendar, chart, diagram, roadmap, stats card): pass asSticker:true (host green-screen + remove-bg). Bundled kinetic/shape stickers stay timeline_edit insertSticker (inspect kind=stickers).
+     voice.generate: TTS then word-level STT by default (alignWords:true). Optional voiceId overrides Settings → AI default. Returns sequence-absolute words[] + mediaWords[]; transcript is saved on the media (inspect kind=media → hasTranscript). Does NOT auto-create caption clips — use captions.auto or document_patch if you need on-screen subtitles.
 5. Verify visually / aurally:
    - capture_frame — active-canvas JPEG at atMs (no letterbox bars; captions render)
    - capture_storyboard — contact sheet over [startMs, endMs]

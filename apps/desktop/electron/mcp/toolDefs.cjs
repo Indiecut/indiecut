@@ -207,7 +207,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "skill_run",
     description:
-      "Run a gated generation skill when configured in IndieCut Settings → AI: image.generate, image.editFrame, voice.generate (returns word timestamps by default; transcript saved on media; no auto captions), sfx.generate, captions.auto, canvas.generate, canvas.remix. Check capabilities_list domain/skill first.",
+      "Run a gated generation skill when configured in IndieCut Settings → AI: image.generate (asSticker:true for cutouts/AI stickers/infographics), image.editFrame, voice.generate (optional voiceId; word timestamps by default; transcript saved on media; no auto captions), sfx.generate, captions.auto, canvas.generate, canvas.remix. Bundled kinetic/shape stickers stay timeline_edit insertSticker. Check capabilities_list domain/skill first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -217,7 +217,16 @@ const PROTOCOL_TOOLS = [
         text: { type: "string" },
         startMs: { type: "number" },
         durationMs: { type: "number" },
-        voiceId: { type: "string" },
+        voiceId: {
+          type: "string",
+          description:
+            "Optional ElevenLabs voice id for voice.generate; omit to use Settings → AI default",
+        },
+        asSticker: {
+          type: "boolean",
+          description:
+            "For image.generate: true = cutout sticker / transparent graphic / overlay infographic (green-screen + remove-bg). Bundled kinetic/shape stickers use timeline_edit insertSticker instead.",
+        },
         trackId: { type: "string" },
         source: { type: "string" },
         clipId: { type: "string" },

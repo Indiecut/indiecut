@@ -1,4 +1,5 @@
 import type { IndieCutMcpToolDef } from "@indiecut/platform";
+import { getLiveCatalogBuildOpts } from "../catalog/buildCatalog";
 import { getRegisteredTools } from "../protocol/tools";
 import {
   executeCaptureFrameAt,
@@ -14,6 +15,10 @@ import {
   endMcpControl,
   mcpBusyGuardError,
 } from "./mcpControl";
+
+function mcpProtocolTools() {
+  return getRegisteredTools(getLiveCatalogBuildOpts());
+}
 
 const CAPTURE_FRAME_DEF: IndieCutMcpToolDef = {
   name: "capture_frame",
@@ -76,7 +81,7 @@ export type McpCallResult = {
 
 /** Tool definitions announced to Electron main for MCP ListTools. */
 export function getMcpToolDefinitions(): IndieCutMcpToolDef[] {
-  const protocol = getRegisteredTools().map((t) => ({
+  const protocol = mcpProtocolTools().map((t) => ({
     name: t.name,
     description: t.description,
     inputSchema: t.input_schema,
@@ -139,7 +144,7 @@ export async function dispatchMcpTool(
     if (toolName === "capture_storyboard") {
       return toolResultToMcp(await executeCaptureStoryboard(args, signal));
     }
-    const tools = getRegisteredTools();
+    const tools = mcpProtocolTools();
     const tool = tools.find((t) => t.name === toolName);
     if (!tool) {
       return {
