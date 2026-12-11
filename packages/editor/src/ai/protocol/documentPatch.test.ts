@@ -71,6 +71,46 @@ describe("document_patch", () => {
     commitMutationBatch(batch);
   });
 
+  it("accepts ops as an opsJson string", () => {
+    seed([
+      {
+        id: "text1",
+        type: "text",
+        locked: false,
+        hidden: false,
+        clips: [textClip()],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        opsJson: JSON.stringify([
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "text.color",
+            value: "#112233",
+          },
+        ]),
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    assert.equal(batch.tracks[0]!.clips[0]!.text?.color, "#112233");
+  });
+
+  it("rejects invalid opsJson, missing ops, and ops+opsJson", () => {
+    seed([]);
+    const errorOf = (input: Record<string, unknown>) =>
+      (executeDocumentPatch(input, createMutationBatch()).data as {
+        error: string;
+      }).error;
+    assert.equal(errorOf({ opsJson: "nope" }), "invalid_ops_json");
+    assert.equal(errorOf({}), "invalid_ops");
+    assert.equal(errorOf({ ops: [], opsJson: "[]" }), "ops_conflict");
+  });
+
   it("sets text.runs and syncs content", () => {
     seed([
       {

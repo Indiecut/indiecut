@@ -38,6 +38,7 @@ import {
   type ProjectHeaderSnapshot,
 } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
+import { resolveOpsInput } from "./opsInput";
 
 const TRANSITION_PRESET_ALIASES: Record<string, string> = {
   dissolve: "cross_dissolve",
@@ -1249,14 +1250,8 @@ export function executeDocumentPatch(
   input: Record<string, unknown>,
   batch: MutationBatch,
 ): ToolResult {
-  const ops = input.ops;
-  if (!Array.isArray(ops) || ops.length === 0) {
-    return {
-      ok: false,
-      summary: "ops must be a non-empty array",
-      data: { error: "invalid_ops" },
-    };
-  }
+  const ops = resolveOpsInput(input);
+  if (!Array.isArray(ops)) return ops;
 
   const results: Array<Record<string, unknown>> = [];
   let anyMutated = false;

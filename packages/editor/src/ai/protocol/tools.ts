@@ -126,8 +126,12 @@ const DOCUMENT_PATCH_SCHEMA = {
         required: ["op"],
       },
     },
+    opsJson: {
+      type: "string",
+      description:
+        "Same as ops, as a JSON array string (e.g. a file's contents). Use for large batches. Pass ops or opsJson, not both.",
+    },
   },
-  required: ["ops"],
   additionalProperties: false,
 };
 
@@ -157,6 +161,11 @@ const TIMELINE_EDIT_SCHEMA = {
         "Batch: ordered list of { action, ...fields } applied sequentially in one Undo. If any op fails, the whole batch is rolled back. When ops is present, top-level action is ignored.",
       items: { type: "object" },
     },
+    opsJson: {
+      type: "string",
+      description:
+        "Same as ops, as a JSON array string (e.g. a file's contents). Use for large batches. Pass ops or opsJson, not both.",
+    },
     collision: {
       type: "string",
       enum: ["spill", "ripple", "none"],
@@ -172,7 +181,24 @@ const TIMELINE_EDIT_SCHEMA = {
       type: "integer",
       minimum: 1,
       description:
-        "insertMedia: place N back-to-back copies (max 64); returns clipIds",
+        "insertMedia: place N back-to-back copies (max 64). Not with startMsList.",
+    },
+    startMsList: {
+      type: "array",
+      items: { type: "number" },
+      maxItems: 500,
+      description:
+        "insertMedia: place one copy at each exact start time (ms, max 500) in one call. Not with startMs/loopCount.",
+    },
+    volumeDb: {
+      type: "number",
+      description:
+        "insertMedia: clip gain in dB for every placed copy (0 = unity). Audio/video only.",
+    },
+    returnClipIds: {
+      type: "boolean",
+      description:
+        "insertMedia: include every clipId when placing several copies (default false: count + first/last clipId).",
     },
     force: {
       type: "boolean",
@@ -398,7 +424,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "document_patch",
       description:
-        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, or track. Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
+        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, or track. Pass ops:[...] or opsJson (JSON string, for large batches). Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
       input_schema: DOCUMENT_PATCH_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeDocumentPatch(input, ctx.batch),
@@ -406,7 +432,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "timeline_edit",
       description:
-        "Structural timeline ops via action=: move, trim, split, delete, duplicateClip, insertText, insertSticker, insertMedia (audio/video/image, loopCount), insertCanvas (presetId|code), addTrack, reorderTrack, deleteTrack. Pass ops:[{action,...}] (+ collision, snap) to batch several edits in one Undo. Times in ms.",
+        "Structural timeline ops via action=: move, trim, split, delete, duplicateClip, insertText, insertSticker, insertMedia (audio/video/image; loopCount or startMsList for many copies; volumeDb), insertCanvas (presetId|code), addTrack, reorderTrack, deleteTrack. Pass ops:[{action,...}] or opsJson (JSON string, for large batches) (+ collision, snap) to batch several edits in one Undo. Times in ms.",
       input_schema: TIMELINE_EDIT_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeTimelineEdit(input, ctx.batch),

@@ -23,7 +23,7 @@ function mcpProtocolTools() {
 const CAPTURE_FRAME_DEF: IndieCutMcpToolDef = {
   name: "capture_frame",
   description:
-    "VERIFY a single moment: seek compositor to atMs, capture downscaled JPEG of the active canvas (no letterbox bars), restore playhead. Captions render. Times in ms. For animation ranges prefer capture_storyboard.",
+    "VERIFY a single moment: seek compositor to atMs, capture downscaled JPEG of the active canvas (no letterbox bars), restore playhead. Captions render. Times in ms. For several moments or animation ranges use capture_storyboard (timesMs or a range) — one image instead of many.",
   inputSchema: {
     type: "object",
     properties: {
@@ -48,10 +48,18 @@ const CAPTURE_FRAME_DEF: IndieCutMcpToolDef = {
 const CAPTURE_STORYBOARD_DEF: IndieCutMcpToolDef = {
   name: "capture_storyboard",
   description:
-    "VERIFY animation/transitions: N evenly spaced frames over [startMs, endMs] as one timestamped contact-sheet JPEG (default 4 frames, max 9). Times in ms. Crops to active canvas (no letterbox bars).",
+    "VERIFY animation/transitions or several moments: one timestamped contact-sheet JPEG of either explicit timesMs (any times, max 9) or N evenly spaced frames over [startMs, endMs] (default 4, max 9). Times in ms. Crops to active canvas (no letterbox bars).",
   inputSchema: {
     type: "object",
     properties: {
+      timesMs: {
+        type: "array",
+        items: { type: "number" },
+        minItems: 1,
+        maxItems: 9,
+        description:
+          "Explicit timeline times in ms (1-9). When set, startMs/endMs/frames are ignored.",
+      },
       startMs: { type: "number" },
       endMs: { type: "number" },
       frames: {
@@ -64,7 +72,6 @@ const CAPTURE_STORYBOARD_DEF: IndieCutMcpToolDef = {
       },
       quality: { type: "number" },
     },
-    required: ["startMs", "endMs"],
     additionalProperties: false,
   },
 };

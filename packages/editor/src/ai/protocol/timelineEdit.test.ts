@@ -157,6 +157,182 @@ describe("timeline_edit protocol", () => {
     assert.ok(clip.canvas?.code.includes("ctx"));
   });
 
+  it("accepts ops as an opsJson string", async () => {
+    seedProject([
+      {
+        id: "text1",
+        type: "text",
+        locked: false,
+        hidden: false,
+        clips: [textClip({ id: "c1" })],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = await executeTimelineEdit(
+      {
+        opsJson: JSON.stringify([
+          { action: "move", clipId: "c1", startMs: 2000 },
+          { action: "trim", clipId: "c1", durationMs: 1000 },
+        ]),
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    const c1 = batch.tracks[0]!.clips.find((c) => c.id === "c1")!;
+    assert.equal(c1.startMs, 2000);
+    assert.equal(c1.durationMs, 1000);
+  });
+
+  it("rejects invalid opsJson and ops+opsJson together", async () => {
+    seedProject([]);
+    let result = await executeTimelineEdit(
+      { opsJson: "[{ not json" },
+      createMutationBatch(),
+    );
+    assert.equal(result.ok, false);
+    assert.equal((result.data as { error: string }).error, "invalid_ops_json");
+
+    result = await executeTimelineEdit(
+      { opsJson: JSON.stringify({ action: "move" }) },
+      createMutationBatch(),
+    );
+    assert.equal((result.data as { error: string }).error, "invalid_ops");
+
+    result = await executeTimelineEdit(
+      { ops: [{ action: "move" }], opsJson: "[]" },
+      createMutationBatch(),
+    );
+    assert.equal((result.data as { error: string }).error, "ops_conflict");
+  });
+
+  describe("insertMedia", () => {
+    function seedMedia(): void {
+      const base = createEmptyProject();
+      getEditorStore().setProject({
+        ...base,
+        tracks: [],
+        playheadMs: 0,
+        mediaIndex: [
+          {
+            id: "sfx1",
+            kind: "audio",
+            name: "whoosh.wav",
+            path: "media/whoosh.wav",
+            durationMs: 500,
+          },
+          {
+            id: "img1",
+            kind: "image",
+            name: "logo.png",
+            path: "media/logo.png",
+            durationMs: 0,
+          },
+        ],
+      });
+    }
+
+    function allClips(tracks: Track[]): Clip[] {
+      return tracks.flatMap((t) => t.clips);
+    }
+
+    it("places one copy per startMsList entry with volumeDb in one Undo", async () => {
+      seedMedia();
+      const batch = createMutationBatch();
+      const result = await executeTimelineEdit(
+        {
+          action: "insertMedia",
+          mediaId: "sfx1",
+          startMsList: [1000, 4000, 9000],
+          volumeDb: -12,
+        },
+        batch,
+      );
+      assert.equal(result.ok, true, result.summary);
+      const clips = allClips(batch.tracks).filter((c) => c.mediaId === "sfx1");
+      assert.deepEqual(
+        clips.map((c) => c.startMs).sort((a, b) => a - b),
+        [1000, 4000, 9000],
+      );
+      for (const c of clips) {
+        assert.equal(c.audio?.volumeDb?.staticValue, -12);
+      }
+
+      const data = result.data as Record<string, unknown>;
+      assert.equal(data.count, 3);
+      assert.equal(typeof data.firstClipId, "string");
+      assert.equal(typeof data.lastClipId, "string");
+      assert.equal(data.clipIds, undefined);
+
+      commitMutationBatch(batch);
+      assert.equal(allClips(getEditorStore().project.tracks).length, 3);
+      getEditorStore().undo();
+      assert.equal(allClips(getEditorStore().project.tracks).length, 0);
+    });
+
+    it("returns every clipId only when returnClipIds is set", async () => {
+      seedMedia();
+      const result = await executeTimelineEdit(
+        {
+          action: "insertMedia",
+          mediaId: "sfx1",
+          loopCount: 4,
+          returnClipIds: true,
+        },
+        createMutationBatch(),
+      );
+      assert.equal(result.ok, true, result.summary);
+      const data = result.data as Record<string, unknown>;
+      assert.equal(data.count, 4);
+      assert.equal((data.clipIds as string[]).length, 4);
+    });
+
+    it("keeps the single-placement result shape", async () => {
+      seedMedia();
+      const result = await executeTimelineEdit(
+        { action: "insertMedia", mediaId: "sfx1", startMs: 200 },
+        createMutationBatch(),
+      );
+      assert.equal(result.ok, true, result.summary);
+      const data = result.data as Record<string, unknown>;
+      assert.equal(typeof data.clipId, "string");
+      assert.equal(typeof data.trackId, "string");
+      assert.equal(data.count, undefined);
+    });
+
+    it("rejects startMsList with loopCount and volumeDb on images", async () => {
+      seedMedia();
+      let result = await executeTimelineEdit(
+        {
+          action: "insertMedia",
+          mediaId: "sfx1",
+          startMsList: [0, 1000],
+          loopCount: 2,
+        },
+        createMutationBatch(),
+      );
+      assert.equal(result.ok, false);
+      assert.equal((result.data as { error: string }).error, "invalid_args");
+
+      result = await executeTimelineEdit(
+        { action: "insertMedia", mediaId: "sfx1", startMsList: [] },
+        createMutationBatch(),
+      );
+      assert.equal(
+        (result.data as { error: string }).error,
+        "invalid_startMsList",
+      );
+
+      result = await executeTimelineEdit(
+        { action: "insertMedia", mediaId: "img1", volumeDb: -6 },
+        createMutationBatch(),
+      );
+      assert.equal(
+        (result.data as { error: string }).error,
+        "volume_not_supported",
+      );
+    });
+  });
+
   it("confirm gate still fires for multi-delete", () => {
     const tracks: Track[] = [
       {

@@ -19,6 +19,73 @@ export function clampStoryboardFrameCount(frames: unknown): number {
   return Math.max(1, Math.min(9, Math.round(frames)));
 }
 
+export const MAX_STORYBOARD_FRAMES = 9;
+
+export type StoryboardTimesResult =
+  | { ok: true; times: number[]; startMs: number; endMs: number }
+  | { ok: false; summary: string; data: Record<string, unknown> };
+
+/**
+ * Resolve storyboard sample times from explicit `timesMs` (1-9 values, kept in
+ * the given order) or an evenly sampled `[startMs, endMs]` range with `frames`.
+ */
+export function resolveStoryboardTimes(
+  input: Record<string, unknown>,
+): StoryboardTimesResult {
+  if (input.timesMs !== undefined) {
+    const raw = input.timesMs;
+    if (
+      !Array.isArray(raw) ||
+      raw.length === 0 ||
+      raw.length > MAX_STORYBOARD_FRAMES ||
+      !raw.every((t) => typeof t === "number" && Number.isFinite(t))
+    ) {
+      return {
+        ok: false,
+        summary: `timesMs must be 1-${MAX_STORYBOARD_FRAMES} finite numbers (milliseconds)`,
+        data: { error: "invalid_timesMs" },
+      };
+    }
+    const times = (raw as number[]).map((t) => Math.max(0, Math.round(t)));
+    return {
+      ok: true,
+      times,
+      startMs: Math.min(...times),
+      endMs: Math.max(...times),
+    };
+  }
+
+  const startMs =
+    typeof input.startMs === "number" && Number.isFinite(input.startMs)
+      ? input.startMs
+      : NaN;
+  const endMs =
+    typeof input.endMs === "number" && Number.isFinite(input.endMs)
+      ? input.endMs
+      : NaN;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+    return {
+      ok: false,
+      summary: "Pass timesMs, or startMs and endMs (milliseconds)",
+      data: { error: "missing_range" },
+    };
+  }
+  if (endMs <= startMs) {
+    return {
+      ok: false,
+      summary: "endMs must be greater than startMs",
+      data: { error: "invalid_range", startMs, endMs },
+    };
+  }
+  const frames = clampStoryboardFrameCount(input.frames);
+  return {
+    ok: true,
+    times: sampleStoryboardTimes(startMs, endMs, frames),
+    startMs,
+    endMs,
+  };
+}
+
 /** Human-readable timestamp burned into storyboard tiles. */
 export function formatStoryboardLabel(ms: number): string {
   const safe = Math.max(0, ms);

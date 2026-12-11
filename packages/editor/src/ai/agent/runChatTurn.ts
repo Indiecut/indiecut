@@ -385,8 +385,9 @@ export function collectAffectedItems(
         if (typeof id === "string" && id) clipIds.push(id);
       }
     }
-    if (typeof data.rightClipId === "string" && data.rightClipId) {
-      clipIds.push(data.rightClipId);
+    for (const key of ["rightClipId", "firstClipId", "lastClipId"] as const) {
+      const id = data[key];
+      if (typeof id === "string" && id) clipIds.push(id);
     }
     // Nested document_patch results
     if (Array.isArray(data.results)) {

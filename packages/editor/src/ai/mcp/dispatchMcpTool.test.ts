@@ -84,6 +84,50 @@ describe("dispatchMcpTool", () => {
     );
   });
 
+  it("patches via document_patch opsJson with one undo entry", async () => {
+    seed();
+    const beforeUndo = getEditorStore().history.undoStack.length;
+    const result = await dispatchMcpTool("document_patch", {
+      opsJson: JSON.stringify([
+        {
+          op: "set",
+          target: "clip",
+          clipId: "c1",
+          path: "transform.y",
+          value: 25,
+        },
+      ]),
+    });
+    assert.equal(result.isError, undefined);
+    const live = getEditorStore().project.tracks[0]!.clips[0]!;
+    assert.equal(live.transform?.y.staticValue, 25);
+    assert.equal(
+      getEditorStore().history.undoStack.length,
+      beforeUndo + 1,
+    );
+  });
+
+  it("announces opsJson, insertMedia options, and storyboard timesMs", () => {
+    const defs = getMcpToolDefinitions();
+    const props = (name: string) =>
+      defs.find((d) => d.name === name)!.inputSchema.properties as Record<
+        string,
+        unknown
+      >;
+    assert.ok(props("document_patch").opsJson);
+    const timeline = props("timeline_edit");
+    assert.ok(timeline.opsJson);
+    assert.ok(timeline.startMsList);
+    assert.ok(timeline.volumeDb);
+    assert.ok(timeline.returnClipIds);
+    const storyboard = defs.find((d) => d.name === "capture_storyboard")!;
+    assert.ok((storyboard.inputSchema.properties as Record<string, unknown>).timesMs);
+    assert.equal(
+      (storyboard.inputSchema as { required?: string[] }).required,
+      undefined,
+    );
+  });
+
   it("returns actionable error for unknown tool", async () => {
     seed();
     const result = await dispatchMcpTool("split_clip", {});

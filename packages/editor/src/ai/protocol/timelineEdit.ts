@@ -1,4 +1,8 @@
-import { defaultAnimatableTransform } from "../../engine/animatable";
+import {
+  defaultAnimatableTransform,
+  setAnimatableOnClip,
+  staticAnimatable,
+} from "../../engine/animatable";
 import { presetPoints } from "../../geometry/vectorShape";
 import {
   findClipInTracks,
@@ -43,6 +47,7 @@ import {
 } from "../tools/clipHelpers";
 import { markBatchDirty, type MutationBatch } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
+import { hasOpsInput, resolveOpsInput } from "./opsInput";
 
 export type TimelineCollisionMode = "spill" | "ripple" | "none";
 
@@ -51,6 +56,9 @@ export type TimelineEditOptions = {
   /** Magnet snapping (default OFF for AI edits). */
   snap: boolean;
 };
+
+/** Upper bound for insertMedia startMsList placements in one call. */
+export const MAX_START_MS_LIST = 500;
 
 const DEFAULT_EDIT_OPTIONS: TimelineEditOptions = {
   collision: "spill",
@@ -785,50 +793,136 @@ function executeInsertMedia(
     loopCount = Math.floor(input.loopCount);
   }
 
-  const exactStart =
-    typeof input.startMs === "number" && Number.isFinite(input.startMs);
-  const placed = placeMediaOnTracks({
-    tracks: batch.tracks,
-    asset,
-    targetTrackId:
-      typeof input.trackId === "string" ? input.trackId : undefined,
-    startMs: exactStart ? (input.startMs as number) : undefined,
-    durationMs:
-      typeof input.durationMs === "number" ? input.durationMs : undefined,
-    exactStart,
-    playheadMs: store.project.playheadMs,
-    magnetEnabled: options.snap,
-    pxPerSec: store.timelinePxPerSec,
-    loopCount,
-  });
-
-  if (!placed) {
-    return {
-      ok: false,
-      summary: "Could not place media (track locked?)",
-      data: { error: "insert_media_failed", mediaId },
-    };
+  let volumeDb: number | undefined;
+  if (input.volumeDb !== undefined) {
+    if (typeof input.volumeDb !== "number" || !Number.isFinite(input.volumeDb)) {
+      return {
+        ok: false,
+        summary: "volumeDb must be a finite number (dB, 0 = unity)",
+        data: { error: "invalid_volumeDb", volumeDb: input.volumeDb },
+      };
+    }
+    if (asset.kind === "image") {
+      return {
+        ok: false,
+        summary: "volumeDb is not supported for image media",
+        data: { error: "volume_not_supported", kind: asset.kind },
+      };
+    }
+    volumeDb = input.volumeDb;
   }
 
-  const looped = placed.clips.length > 1;
+  let startMsList: number[] | undefined;
+  if (input.startMsList !== undefined) {
+    if (loopCount !== undefined || input.startMs !== undefined) {
+      return {
+        ok: false,
+        summary: "startMsList cannot be combined with startMs or loopCount",
+        data: { error: "invalid_args" },
+      };
+    }
+    if (
+      !Array.isArray(input.startMsList) ||
+      input.startMsList.length === 0 ||
+      input.startMsList.length > MAX_START_MS_LIST ||
+      !input.startMsList.every(
+        (t) => typeof t === "number" && Number.isFinite(t),
+      )
+    ) {
+      return {
+        ok: false,
+        summary: `startMsList must be 1-${MAX_START_MS_LIST} finite numbers (ms)`,
+        data: { error: "invalid_startMsList" },
+      };
+    }
+    startMsList = input.startMsList as number[];
+  }
+
+  const targetTrackId =
+    typeof input.trackId === "string" ? input.trackId : undefined;
+  const durationMs =
+    typeof input.durationMs === "number" ? input.durationMs : undefined;
+  const placeAt = (
+    tracks: Track[],
+    startMs: number | undefined,
+    copies: number | undefined,
+  ) =>
+    placeMediaOnTracks({
+      tracks,
+      asset,
+      targetTrackId,
+      startMs,
+      durationMs,
+      exactStart: startMs !== undefined,
+      playheadMs: store.project.playheadMs,
+      magnetEnabled: options.snap,
+      pxPerSec: store.timelinePxPerSec,
+      loopCount: copies,
+    });
+
+  let tracks = batch.tracks;
+  const clips: Clip[] = [];
+  const trackIds: string[] = [];
+  const starts: Array<number | undefined> = startMsList ?? [
+    typeof input.startMs === "number" && Number.isFinite(input.startMs)
+      ? input.startMs
+      : undefined,
+  ];
+  for (const startMs of starts) {
+    const placed = placeAt(tracks, startMs, loopCount);
+    if (!placed) {
+      return {
+        ok: false,
+        summary: "Could not place media (track locked?)",
+        data: {
+          error: "insert_media_failed",
+          mediaId,
+          ...(startMs !== undefined ? { startMs } : {}),
+        },
+      };
+    }
+    tracks = placed.tracks;
+    clips.push(...placed.clips);
+    trackIds.push(...placed.trackIds);
+  }
+
+  if (volumeDb !== undefined) {
+    const newIds = new Set(clips.map((c) => c.id));
+    const volume = staticAnimatable(volumeDb);
+    tracks = tracks.map((t) =>
+      t.clips.some((c) => newIds.has(c.id))
+        ? {
+            ...t,
+            clips: t.clips.map((c) =>
+              newIds.has(c.id)
+                ? { ...c, ...setAnimatableOnClip(c, "audio.volumeDb", volume) }
+                : c,
+            ),
+          }
+        : t,
+    );
+  }
+
+  const multiple = clips.length > 1;
+  const volumeLabel = volumeDb !== undefined ? ` at ${volumeDb} dB` : "";
   return applyTracks(
     batch,
-    placed.tracks,
-    looped
-      ? `Placed media ${asset.name} ×${placed.clips.length}`
-      : `Placed media ${asset.name}`,
-    {
-      clipId: placed.firstClip.id,
-      trackId: placed.firstTrackId,
-      mediaId,
-      ...(looped
-        ? {
-            clipIds: placed.clips.map((c) => c.id),
-            trackIds: placed.trackIds,
-            loopCount: placed.clips.length,
-          }
-        : {}),
-    },
+    tracks,
+    multiple
+      ? `Placed media ${asset.name} ×${clips.length}${volumeLabel}`
+      : `Placed media ${asset.name}${volumeLabel}`,
+    multiple
+      ? {
+          mediaId,
+          count: clips.length,
+          firstClipId: clips[0]!.id,
+          lastClipId: clips[clips.length - 1]!.id,
+          trackIds: [...new Set(trackIds)],
+          ...(input.returnClipIds === true
+            ? { clipIds: clips.map((c) => c.id) }
+            : {}),
+        }
+      : { clipId: clips[0]!.id, trackId: trackIds[0], mediaId },
   );
 }
 
@@ -1159,21 +1253,15 @@ export async function executeTimelineEdit(
   input: Record<string, unknown>,
   batch: MutationBatch,
 ): Promise<ToolResult> {
-  if (input.ops === undefined) {
+  if (!hasOpsInput(input)) {
     return executeSingleTimelineAction(input, batch, DEFAULT_EDIT_OPTIONS);
   }
 
-  if (!Array.isArray(input.ops) || input.ops.length === 0) {
-    return {
-      ok: false,
-      summary: "ops must be a non-empty array of { action, ... }",
-      data: { error: "invalid_ops" },
-    };
-  }
+  const ops = resolveOpsInput(input);
+  if (!Array.isArray(ops)) return ops;
   const defaults = parseEditOptions(input);
   if (isToolResult(defaults)) return defaults;
 
-  const ops = input.ops as unknown[];
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i];
     if (!op || typeof op !== "object" || Array.isArray(op)) {

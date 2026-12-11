@@ -1,6 +1,7 @@
 import type { Track } from "../../project/types";
 import type { StreamToolUse } from "../providers/anthropic";
 import { getCapability } from "../catalog/register";
+import { resolveOpsInput } from "../protocol/opsInput";
 import { previewTrimDurationMs } from "../protocol/timelineEdit";
 import "../catalog/domains";
 
@@ -50,7 +51,8 @@ function reviewFromDocumentPatch(
   input: Record<string, unknown>,
 ): PendingPlanStep[] {
   const reasons: PendingPlanStep[] = [];
-  const ops = Array.isArray(input.ops) ? input.ops : [];
+  const resolved = resolveOpsInput(input);
+  const ops = Array.isArray(resolved) ? resolved : [];
   for (const raw of ops) {
     if (!raw || typeof raw !== "object") continue;
     const op = raw as Record<string, unknown>;

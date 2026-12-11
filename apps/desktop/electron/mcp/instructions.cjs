@@ -15,7 +15,8 @@ CRITICAL WORKFLOW — follow this every time; do not guess APIs:
    - document_patch — properties, styles, keyframes (set/unset/keyframe.*). Paths like adjust.brightness (neutral=0), audio.volumeDb (neutral=0), transition { presetId, durationMs }, caption.display.*, caption.style.*, canvas.params.*, canvas.code (procedural overlay clips).
    - timeline_edit — structural ops: move/trim/split/delete/insertText/Sticker/Media/Canvas, duplicateClip, deleteTrack, addTrack/reorderTrack.
      Prefer ops: [...] batch with collision: none|ripple|spill (default spill) and snap: true only when you want magnet snap.
-     insertMedia supports audio/video/image + loopCount for ambience beds.
+     Large batches (timeline_edit and document_patch): write the ops array to a JSON file and pass opsJson (a JSON string, e.g. your client's file substitution) instead of inlining ops.
+     insertMedia supports audio/video/image + loopCount for ambience beds, startMsList:[ms,...] to place one copy at many times (e.g. all SFX hits) in one op, and volumeDb to set gain on every placed copy — no follow-up volume patches. Several copies return count + first/last clipId; pass returnClipIds:true only if you need every id.
      insertCanvas places a procedural overlay via presetId (tactical_hud|kinetic_lower_third|spectrum_halo|vhs_camcorder) or validated code.
      Canvas programs may draw project media with utils.getImage(mediaId) (null-check). Set canvas.params.mediaId or mediaIds; optional mediaAtMs for video stills.
    - skill_run — gated generation when keys are configured in-app: image.* (Gemini), voice/sfx (ElevenLabs), captions.auto, canvas.generate/remix (Anthropic/Claude — same key as chat). capabilities_list only shows skills whose keys are present.
@@ -23,7 +24,7 @@ CRITICAL WORKFLOW — follow this every time; do not guess APIs:
      voice.generate: TTS then word-level STT by default (alignWords:true). Optional voiceId overrides Settings → AI default. Returns sequence-absolute words[] + mediaWords[]; transcript is saved on the media (inspect kind=media → hasTranscript). Does NOT auto-create caption clips — use captions.auto or document_patch if you need on-screen subtitles.
 5. Verify visually / aurally:
    - capture_frame — active-canvas JPEG at atMs (no letterbox bars; captions render)
-   - capture_storyboard — contact sheet over [startMs, endMs]
+   - capture_storyboard — one contact sheet of explicit timesMs:[...] (max 9) or evenly spaced over [startMs, endMs]. Prefer it over several capture_frame calls.
    - audio_analyze — silence|loudness|beats|words for beat-sync / ducking / word hits
      mode=words persists STT on the media until the audio changes; reuse without re-billing. force:true refreshes. With clipId, use sequenceWords for timeline-absolute timing.
    - stage_capture — current playhead only (no seek)
