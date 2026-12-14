@@ -53,12 +53,47 @@ describe("dispatchMcpTool", () => {
     assert.ok(names.includes("capture_storyboard"));
   });
 
+  it("does not expose the bundled sticker catalog", () => {
+    const inspect = getMcpToolDefinitions().find((d) => d.name === "inspect");
+    assert.ok(inspect);
+    const kind = (inspect.inputSchema.properties as { kind?: { enum?: string[] } })
+      .kind;
+    assert.ok(kind?.enum);
+    assert.ok(!kind!.enum!.includes("stickers"));
+    assert.doesNotMatch(inspect.description, /stickers/i);
+  });
+
+  it("rejects inspect kind=stickers", async () => {
+    const result = await dispatchMcpTool("inspect", { kind: "stickers" });
+    assert.equal(result.isError, true);
+    const text = result.content[0];
+    assert.equal(text?.type, "text");
+    if (text?.type === "text") {
+      const payload = JSON.parse(text.text) as {
+        data?: { error?: string; allowed?: string[] };
+      };
+      assert.equal(payload.data?.error, "unknown_kind");
+      assert.ok(!payload.data?.allowed?.includes("stickers"));
+    }
+  });
+
   it("exposes asSticker on skill_run for AI cutouts", () => {
     const skillRun = getMcpToolDefinitions().find((d) => d.name === "skill_run");
     assert.ok(skillRun);
     const props = skillRun.inputSchema.properties as Record<string, unknown>;
     assert.ok(props.asSticker);
     assert.match(skillRun.description, /asSticker/);
+  });
+
+  it("exposes sticker pack fields on skill_run", () => {
+    const skillRun = getMcpToolDefinitions().find((d) => d.name === "skill_run");
+    assert.ok(skillRun);
+    const props = skillRun.inputSchema.properties as Record<string, unknown>;
+    assert.ok(props.items);
+    assert.ok(props.mode);
+    assert.match(skillRun.description, /generateStickerPack/);
+    assert.match(skillRun.description, /media/);
+    assert.match(skillRun.description, /insertMedia/);
   });
 
   it("patches via document_patch with one undo entry", async () => {
@@ -81,6 +116,50 @@ describe("dispatchMcpTool", () => {
     assert.equal(
       getEditorStore().history.undoStack.length,
       beforeUndo + 1,
+    );
+  });
+
+  it("patches via document_patch opsJson with one undo entry", async () => {
+    seed();
+    const beforeUndo = getEditorStore().history.undoStack.length;
+    const result = await dispatchMcpTool("document_patch", {
+      opsJson: JSON.stringify([
+        {
+          op: "set",
+          target: "clip",
+          clipId: "c1",
+          path: "transform.y",
+          value: 25,
+        },
+      ]),
+    });
+    assert.equal(result.isError, undefined);
+    const live = getEditorStore().project.tracks[0]!.clips[0]!;
+    assert.equal(live.transform?.y.staticValue, 25);
+    assert.equal(
+      getEditorStore().history.undoStack.length,
+      beforeUndo + 1,
+    );
+  });
+
+  it("announces opsJson, insertMedia options, and storyboard timesMs", () => {
+    const defs = getMcpToolDefinitions();
+    const props = (name: string) =>
+      defs.find((d) => d.name === name)!.inputSchema.properties as Record<
+        string,
+        unknown
+      >;
+    assert.ok(props("document_patch").opsJson);
+    const timeline = props("timeline_edit");
+    assert.ok(timeline.opsJson);
+    assert.ok(timeline.startMsList);
+    assert.ok(timeline.volumeDb);
+    assert.ok(timeline.returnClipIds);
+    const storyboard = defs.find((d) => d.name === "capture_storyboard")!;
+    assert.ok((storyboard.inputSchema.properties as Record<string, unknown>).timesMs);
+    assert.equal(
+      (storyboard.inputSchema as { required?: string[] }).required,
+      undefined,
     );
   });
 

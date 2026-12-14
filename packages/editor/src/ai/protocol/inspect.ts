@@ -9,8 +9,12 @@ import type {
   Clip,
 } from "../../project/types";
 import { resolveProjectCanvas } from "../../project/resolveProjectCanvas";
+import {
+  formatMediaNoteTasks,
+  mediaNotesPayload,
+  notesForClip,
+} from "../../media/mediaNotes";
 import { findClip, getEditorStore } from "../../store/editorStore";
-import { loadStickerManifest } from "../../stickers/manifest";
 import { loadTransitionManifest } from "../../transitions/manifest";
 import type { ToolResult } from "../tools/types";
 
@@ -82,6 +86,39 @@ function summarizeCue(cue: CaptionCue): Record<string, unknown> {
 
 const DEFAULT_CUE_LIMIT = 40;
 
+function pendingNotesText(notes: string | undefined): string | undefined {
+  const payload = mediaNotesPayload(notes);
+  if (!payload) return undefined;
+  return formatMediaNoteTasks(payload.tasks.filter((task) => !task.done));
+}
+
+function pendingNoteFields(
+  notes: string | undefined,
+  scope: "clip" | "selection" | "media",
+): Record<string, unknown> {
+  const payload = mediaNotesPayload(notes);
+  if (!payload) return {};
+  if (scope === "clip") {
+    return {
+      openMediaNoteTasks: payload.openTasks,
+      openMediaNoteTaskCount: payload.openCount,
+      doneMediaNoteTaskCount: payload.doneCount,
+    };
+  }
+  if (scope === "selection") {
+    return {
+      selectedOpenMediaNoteTasks: payload.openTasks,
+      selectedOpenMediaNoteTaskCount: payload.openCount,
+      selectedDoneMediaNoteTaskCount: payload.doneCount,
+    };
+  }
+  return {
+    openTasks: payload.openTasks,
+    openCount: payload.openCount,
+    doneCount: payload.doneCount,
+  };
+}
+
 function sanitizeClip(
   clip: Clip,
   opts?: {
@@ -89,6 +126,7 @@ function sanitizeClip(
     cueLimit?: number;
     /** Include full canvas program (clip/selection inspect). Skim keeps length only. */
     includeCanvasCode?: boolean;
+    mediaNotes?: string;
   },
 ): Record<string, unknown> {
   const keyed = keyedDetails(clip);
@@ -105,6 +143,9 @@ function sanitizeClip(
     inMs: clip.inMs,
     outMs: clip.outMs,
     mediaId: clip.mediaId,
+    canvasAssetId: clip.canvasAssetId,
+    mediaNotes: pendingNotesText(opts?.mediaNotes),
+    ...pendingNoteFields(opts?.mediaNotes, "clip"),
     stickerId: clip.stickerId,
     stickerStyle: clip.stickerStyle,
     transform: clip.transform
@@ -236,14 +277,32 @@ export async function executeInspect(
             cueOffset,
             cueLimit,
             includeCanvasCode: true,
+            mediaNotes: notesForClip(project, found.clip),
           }),
         };
       })
       .filter(Boolean);
+    const selectedMediaId = state.selectedMediaId;
+    const selectedMediaNotes = selectedMediaId
+      ? (project.mediaIndex.find((m) => m.id === selectedMediaId)?.notes ??
+        (project.canvasIndex ?? []).find((c) => c.id === selectedMediaId)
+          ?.notes)
+      : undefined;
     return {
       ok: true,
       summary: `Selection: ${ids.length} clip(s)`,
-      data: { kind, clipIds: ids, clips },
+      data: {
+        kind,
+        clipIds: ids,
+        clips,
+        selectedMediaId,
+        ...(selectedMediaNotes
+          ? {
+              selectedMediaNotes: pendingNotesText(selectedMediaNotes),
+              ...pendingNoteFields(selectedMediaNotes, "selection"),
+            }
+          : {}),
+      },
     };
   }
 
@@ -277,6 +336,7 @@ export async function executeInspect(
           cueOffset,
           cueLimit,
           includeCanvasCode: true,
+          mediaNotes: notesForClip(project, found.clip),
         }),
       },
     };
@@ -306,6 +366,12 @@ export async function executeInspect(
         coordSpace: canvas.coordSpace,
         safeZone: canvas.safeZone,
         aspectMatched: canvas.aspectMatched,
+        ...(project.notes?.trim()
+          ? {
+              notes: pendingNotesText(project.notes),
+              ...pendingNoteFields(project.notes, "media"),
+            }
+          : {}),
       },
     };
   }
@@ -386,20 +452,6 @@ export async function executeInspect(
     };
   }
 
-  if (kind === "stickers") {
-    const manifest = await loadStickerManifest();
-    const stickers = manifest.stickers.map((s) => ({
-      id: s.id,
-      name: s.name,
-      group: s.group,
-    }));
-    return {
-      ok: true,
-      summary: `${stickers.length} stickers`,
-      data: { kind, stickers },
-    };
-  }
-
   if (kind === "transitions") {
     const manifest = await loadTransitionManifest();
     const transitions = manifest.transitions.map((t) => ({
@@ -461,11 +513,25 @@ export async function executeInspect(
       fps: undefined as number | undefined,
       favorite: m.favorite,
       importStatus: m.importStatus,
+      hasNotes: Boolean(m.notes?.trim()),
+      ...pendingNoteFields(m.notes, "media"),
     }));
+    const canvases = (project.canvasIndex ?? []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      kind: "canvas" as const,
+      durationMs: c.durationMs,
+      category: c.category,
+      favorite: c.favorite,
+      blendMode: c.blendMode,
+      hasNotes: Boolean(c.notes?.trim()),
+      ...pendingNoteFields(c.notes, "media"),
+    }));
+    const assets = [...media, ...canvases];
     return {
       ok: true,
-      summary: `${media.length} media assets`,
-      data: { kind, media },
+      summary: `${assets.length} media assets`,
+      data: { kind, media: assets },
     };
   }
 
@@ -482,7 +548,6 @@ export async function executeInspect(
         "playhead",
         "skim",
         "track",
-        "stickers",
         "transitions",
         "filters",
         "effects",

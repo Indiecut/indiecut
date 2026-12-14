@@ -25,6 +25,8 @@ export type CapabilityDomain =
   | "skill.image"
   | "skill.voice"
   | "skill.sfx"
+  | "skill.media"
+  | "skill.project"
   | `plugin.${string}`;
 
 /** Compact row returned by capabilities_list. */

@@ -71,6 +71,46 @@ describe("document_patch", () => {
     commitMutationBatch(batch);
   });
 
+  it("accepts ops as an opsJson string", () => {
+    seed([
+      {
+        id: "text1",
+        type: "text",
+        locked: false,
+        hidden: false,
+        clips: [textClip()],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        opsJson: JSON.stringify([
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "text.color",
+            value: "#112233",
+          },
+        ]),
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    assert.equal(batch.tracks[0]!.clips[0]!.text?.color, "#112233");
+  });
+
+  it("rejects invalid opsJson, missing ops, and ops+opsJson", () => {
+    seed([]);
+    const errorOf = (input: Record<string, unknown>) =>
+      (executeDocumentPatch(input, createMutationBatch()).data as {
+        error: string;
+      }).error;
+    assert.equal(errorOf({ opsJson: "nope" }), "invalid_ops_json");
+    assert.equal(errorOf({}), "invalid_ops");
+    assert.equal(errorOf({ ops: [], opsJson: "[]" }), "ops_conflict");
+  });
+
   it("sets text.runs and syncs content", () => {
     seed([
       {
@@ -114,6 +154,45 @@ describe("document_patch", () => {
     assert.equal(clip.text?.runs?.length, 2);
     assert.equal(clip.text?.runs?.[0]?.style?.highlight, "#facc15");
     assert.match(clip.text?.runs?.[1]?.style?.gradient ?? "", /linear-gradient/);
+  });
+
+  it("rejects bundled text template and default style ids", () => {
+    seed([
+      {
+        id: "text1",
+        type: "text",
+        locked: false,
+        hidden: false,
+        clips: [textClip()],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        ops: [
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "text.templateId",
+            value: "t001",
+          },
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "text.stylePresetId",
+            value: "outline-black",
+          },
+        ],
+      },
+      batch,
+    );
+    assert.equal(result.ok, false);
+    const failed = (
+      result.data as { failed?: { error?: string } } | undefined
+    )?.failed;
+    assert.equal(failed?.error, "unknown_text_key");
   });
 
   it("rejects unknown paths with capability hint", () => {
@@ -469,6 +548,76 @@ describe("document_patch", () => {
     const canvas = batch.tracks[0]!.clips[0]!.canvas;
     assert.equal(canvas?.params.color, "#ff00aa");
     assert.equal(canvas?.params.text, "ACQUIRE");
+  });
+
+  it("writes media notes on a bin item", () => {
+    seed([
+      {
+        id: "video1",
+        type: "video",
+        locked: false,
+        hidden: false,
+        clips: [],
+      },
+    ]);
+    getEditorStore().upsertMediaAsset({
+      id: "media_a",
+      name: "A.mp4",
+      kind: "video",
+      path: "media/a.mp4",
+      durationMs: 2000,
+    });
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        ops: [
+          {
+            op: "set",
+            target: "media",
+            mediaId: "media_a",
+            path: "notes",
+            value: "Mute original audio. Use as B-roll.",
+          },
+        ],
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    assert.equal(
+      getEditorStore().project.mediaIndex.find((m) => m.id === "media_a")?.notes,
+      "- [ ] Mute original audio. Use as B-roll.",
+    );
+  });
+
+  it("writes project-level tasks on Project info", () => {
+    seed([
+      {
+        id: "video1",
+        type: "video",
+        locked: false,
+        hidden: false,
+        clips: [],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        ops: [
+          {
+            op: "set",
+            target: "project",
+            path: "notes",
+            value: "Cut a 15s teaser. Keep captions high contrast.",
+          },
+        ],
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    assert.equal(
+      getEditorStore().project.notes,
+      "- [ ] Cut a 15s teaser. Keep captions high contrast.",
+    );
   });
 
   it("patches project playhead and selection", () => {

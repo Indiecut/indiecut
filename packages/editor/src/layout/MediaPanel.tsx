@@ -23,9 +23,18 @@ import {
   IconTransitions,
   IconFilters,
   IconTrackVideo,
+  IconTrackCanvas,
   IconMic,
 } from "../icons/Icons";
-import { addMediaToTimeline, MEDIA_DRAG_MIME } from "../media/addToTimeline";
+import {
+  addBinIdsToTimeline,
+  addMediaToTimeline,
+  MEDIA_DRAG_MIME,
+} from "../media/addToTimeline";
+import {
+  addCanvasAssetToTimeline,
+  CANVAS_DRAG_MIME,
+} from "../media/addCanvasToTimeline";
 import {
   addStickerToTimeline,
   STICKER_DRAG_MIME,
@@ -37,14 +46,19 @@ import {
   TEXT_TEMPLATE_DRAG_MIME,
   type TextPresetId,
 } from "../media/addTextToTimeline";
-import { deleteMediaAsset } from "../media/deleteMedia";
+import { deleteMediaAssets } from "../media/deleteMedia";
 import {
   importDroppedFiles,
   importMediaViaDialog,
 } from "../media/importMedia";
 import { useThumbUrl } from "../media/useThumbUrl";
 import { ensureProjectOpen } from "../project/session";
-import type { AssetTab, MediaAssetRef, MediaKind } from "../project/types";
+import type {
+  AssetTab,
+  CanvasAssetRef,
+  MediaAssetRef,
+  MediaKind,
+} from "../project/types";
 import {
   filterStickers,
   loadStickerManifest,
@@ -63,6 +77,7 @@ import {
   type TextTemplateEntry,
 } from "../textTemplates/registry";
 import { SoundEffectsLibrary } from "../soundEffects/SoundEffectsLibrary";
+import { CanvasThumb } from "./CanvasThumb";
 import { MediaCardAddButton } from "./MediaCardAddButton";
 import {
   EffectsLibrary,
@@ -94,10 +109,14 @@ const TAB_ICONS: Record<AssetTab, ComponentType<{ size?: number }>> = {
   Filters: IconFilters,
 };
 
-type KindFilter = "all" | MediaKind | "favorites";
+type KindFilter = "all" | MediaKind | "canvas" | "favorites";
+
+type MediaBinEntry = { id: string; source: "media"; media: MediaAssetRef };
+type CanvasBinEntry = { id: string; source: "canvas"; canvas: CanvasAssetRef };
+type BinEntry = MediaBinEntry | CanvasBinEntry;
 
 type MediaContextMenuState = {
-  assetId: string;
+  assetIds: string[];
   x: number;
   y: number;
   favorite: boolean;
@@ -112,6 +131,7 @@ const MEDIA_SIDENAV: {
   { id: "video", label: "Video", Icon: IconTrackVideo },
   { id: "audio", label: "Audio", Icon: IconAudio },
   { id: "image", label: "Images", Icon: IconImage },
+  { id: "canvas", label: "Canvas", Icon: IconTrackCanvas },
   { id: "favorites", label: "Favorites", Icon: IconHeart },
 ];
 
@@ -126,12 +146,9 @@ function formatDuration(ms: number): string {
 export function MediaPanel() {
   const assetTab = useEditorStore((s) => s.assetTab);
   const setAssetTab = useEditorStore((s) => s.setAssetTab);
-  useEffect(() => {
-    // Drop removed tabs (e.g. former "Canvas") left in memory after HMR.
-    if (!(TABS as string[]).includes(assetTab)) setAssetTab("Media");
-  }, [assetTab, setAssetTab]);
   const setRecordDialogOpen = useEditorStore((s) => s.setRecordDialogOpen);
   const mediaIndex = useEditorStore((s) => s.project.mediaIndex);
+  const canvasIndex = useEditorStore((s) => s.project.canvasIndex ?? []);
   const projectPath = useEditorStore((s) => s.project.projectPath);
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [dragOver, setDragOver] = useState(false);
@@ -140,35 +157,128 @@ export function MediaPanel() {
   const [mediaMenu, setMediaMenu] = useState<MediaContextMenuState | null>(
     null,
   );
+  const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
+  const [selectionAnchorId, setSelectionAnchorId] = useState<string | null>(
+    null,
+  );
   const patchMediaAsset = useEditorStore((s) => s.patchMediaAsset);
+  const selectMedia = useEditorStore((s) => s.selectMedia);
 
-  const filtered = useMemo(() => {
-    if (kindFilter === "all") return mediaIndex;
+  const filtered = useMemo<BinEntry[]>(() => {
+    const mediaEntries: MediaBinEntry[] = mediaIndex.map((media) => ({
+      id: media.id,
+      source: "media",
+      media,
+    }));
+    const canvasEntries: CanvasBinEntry[] = canvasIndex.map((canvas) => ({
+      id: canvas.id,
+      source: "canvas",
+      canvas,
+    }));
+    const all = [...mediaEntries, ...canvasEntries];
+    if (kindFilter === "all") return all;
     if (kindFilter === "favorites") {
-      return mediaIndex.filter((m) => m.favorite);
+      return all.filter((entry) =>
+        entry.source === "media" ? entry.media.favorite : entry.canvas.favorite,
+      );
     }
-    return mediaIndex.filter((m) => m.kind === kindFilter);
-  }, [kindFilter, mediaIndex]);
+    if (kindFilter === "canvas") return canvasEntries;
+    return mediaEntries.filter((entry) => entry.media.kind === kindFilter);
+  }, [kindFilter, mediaIndex, canvasIndex]);
+
+  useEffect(() => {
+    const live = new Set([
+      ...mediaIndex.map((m) => m.id),
+      ...canvasIndex.map((c) => c.id),
+    ]);
+    setSelectedMediaIds((prev) => prev.filter((id) => live.has(id)));
+  }, [mediaIndex, canvasIndex]);
+
+  const applyMediaSelection = useCallback(
+    (ids: string[], primaryId: string | null) => {
+      setSelectedMediaIds(ids);
+      selectMedia(primaryId);
+    },
+    [selectMedia],
+  );
+
+  const selectMediaCard = useCallback(
+    (e: ReactMouseEvent, assetId: string) => {
+      const additive = e.metaKey || e.ctrlKey;
+      const range = e.shiftKey;
+      if (range && selectionAnchorId) {
+        const ids = filtered.map((m) => m.id);
+        const from = ids.indexOf(selectionAnchorId);
+        const to = ids.indexOf(assetId);
+        if (from >= 0 && to >= 0) {
+          const [lo, hi] = from < to ? [from, to] : [to, from];
+          applyMediaSelection(ids.slice(lo, hi + 1), assetId);
+          return;
+        }
+      }
+      if (additive) {
+        const has = selectedMediaIds.includes(assetId);
+        const next = has
+          ? selectedMediaIds.filter((id) => id !== assetId)
+          : [...selectedMediaIds, assetId];
+        applyMediaSelection(next, has ? (next[next.length - 1] ?? null) : assetId);
+        setSelectionAnchorId(assetId);
+        return;
+      }
+      applyMediaSelection([assetId], assetId);
+      setSelectionAnchorId(assetId);
+    },
+    [
+      applyMediaSelection,
+      filtered,
+      selectedMediaIds,
+      selectionAnchorId,
+    ],
+  );
 
   const openMediaMenu = useCallback(
-    (e: ReactMouseEvent, asset: MediaAssetRef) => {
+    (e: ReactMouseEvent, assetId: string) => {
       e.preventDefault();
       e.stopPropagation();
+      const ids = selectedMediaIds.includes(assetId)
+        ? selectedMediaIds
+        : [assetId];
+      if (!selectedMediaIds.includes(assetId)) {
+        applyMediaSelection([assetId], assetId);
+        setSelectionAnchorId(assetId);
+      }
+      const selectedMedia = mediaIndex.filter((m) => ids.includes(m.id));
+      const selectedCanvas = canvasIndex.filter((c) => ids.includes(c.id));
+      const selectedCount = selectedMedia.length + selectedCanvas.length;
       setMediaMenu({
-        assetId: asset.id,
+        assetIds: [
+          ...selectedMedia.map((m) => m.id),
+          ...selectedCanvas.map((c) => c.id),
+        ],
         x: e.clientX,
         y: e.clientY,
-        favorite: !!asset.favorite,
+        favorite:
+          selectedCount > 0 &&
+          selectedMedia.every((m) => m.favorite) &&
+          selectedCanvas.every((c) => c.favorite),
       });
     },
-    [],
+    [applyMediaSelection, canvasIndex, mediaIndex, selectedMediaIds],
   );
+
+  const patchCanvasAsset = useEditorStore((s) => s.patchCanvasAsset);
 
   const toggleFavorite = useCallback(
     (assetId: string, favorite: boolean) => {
-      patchMediaAsset(assetId, { favorite: favorite || undefined });
+      if (mediaIndex.some((m) => m.id === assetId)) {
+        patchMediaAsset(assetId, { favorite: favorite || undefined });
+        return;
+      }
+      if (canvasIndex.some((c) => c.id === assetId)) {
+        patchCanvasAsset(assetId, { favorite: favorite || undefined });
+      }
     },
-    [patchMediaAsset],
+    [canvasIndex, mediaIndex, patchCanvasAsset, patchMediaAsset],
   );
 
   const onProgress = useCallback(
@@ -279,6 +389,22 @@ export function MediaPanel() {
               }}
               onDragLeave={() => setDragOver(false)}
               onDrop={(e) => void onDrop(e)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+                  e.preventDefault();
+                  const ids = filtered.map((m) => m.id);
+                  applyMediaSelection(ids, ids[ids.length - 1] ?? null);
+                  setSelectionAnchorId(ids[0] ?? null);
+                  return;
+                }
+                if (
+                  (e.key === "Delete" || e.key === "Backspace") &&
+                  selectedMediaIds.length > 0
+                ) {
+                  e.preventDefault();
+                  void deleteMediaAssets(selectedMediaIds);
+                }
+              }}
             >
               {kindFilter === "favorites" && filtered.length === 0 ? (
                 <div className="media-panel__empty">
@@ -289,10 +415,16 @@ export function MediaPanel() {
                     </p>
                   </div>
                 </div>
-              ) : mediaIndex.length === 0 || filtered.length === 0 ? (
+              ) : filtered.length === 0 ? (
                 <div className="media-panel__empty">
                   <div className="media-panel__dropzone">
-                    {kindFilter === "audio" ? (
+                    {kindFilter === "canvas" ? (
+                      <p className="media-panel__hint">
+                        Canvas overlays generated for this project appear here.
+                        Ask the assistant to create one, then select, add,
+                        favorite, or delete it like any other media item.
+                      </p>
+                    ) : kindFilter === "audio" ? (
                       <>
                         <div className="media-panel__toolbar media-panel__toolbar--empty">
                           <button
@@ -339,35 +471,58 @@ export function MediaPanel() {
                 </div>
               ) : (
                 <>
-                  <div className="media-panel__toolbar">
-                    <button
-                      type="button"
-                      className="media-panel__toolbar-import"
-                      onClick={() => void runImport()}
-                      disabled={importing}
-                    >
-                      + Import
-                    </button>
-                    {kindFilter === "audio" && (
+                  {kindFilter !== "canvas" && (
+                    <div className="media-panel__toolbar">
                       <button
                         type="button"
                         className="media-panel__toolbar-import"
-                        onClick={() => setRecordDialogOpen(true)}
+                        onClick={() => void runImport()}
+                        disabled={importing}
                       >
-                        <IconMic size={14} /> Record
+                        + Import
                       </button>
+                      {kindFilter === "audio" && (
+                        <button
+                          type="button"
+                          className="media-panel__toolbar-import"
+                          onClick={() => setRecordDialogOpen(true)}
+                        >
+                          <IconMic size={14} /> Record
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div
+                    className="media-panel__grid"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      if (e.target === e.currentTarget) {
+                        applyMediaSelection([], null);
+                        setSelectionAnchorId(null);
+                      }
+                    }}
+                  >
+                    {filtered.map((entry) =>
+                      entry.source === "media" ? (
+                        <MediaCard
+                          key={entry.id}
+                          asset={entry.media}
+                          projectPath={projectPath}
+                          progress={progressMap[entry.id]}
+                          selected={selectedMediaIds.includes(entry.id)}
+                          onSelect={(e) => selectMediaCard(e, entry.id)}
+                          onContextMenu={(e) => openMediaMenu(e, entry.id)}
+                        />
+                      ) : (
+                        <CanvasMediaCard
+                          key={entry.id}
+                          asset={entry.canvas}
+                          selected={selectedMediaIds.includes(entry.id)}
+                          onSelect={(e) => selectMediaCard(e, entry.id)}
+                          onContextMenu={(e) => openMediaMenu(e, entry.id)}
+                        />
+                      ),
                     )}
-                  </div>
-                  <div className="media-panel__grid">
-                    {filtered.map((asset) => (
-                      <MediaCard
-                        key={asset.id}
-                        asset={asset}
-                        projectPath={projectPath}
-                        progress={progressMap[asset.id]}
-                        onContextMenu={(e) => openMediaMenu(e, asset)}
-                      />
-                    ))}
                   </div>
                 </>
               )}
@@ -394,14 +549,19 @@ export function MediaPanel() {
         <MediaContextMenu
           menu={mediaMenu}
           onClose={() => setMediaMenu(null)}
+          onAdd={() => {
+            addBinIdsToTimeline(mediaMenu.assetIds);
+            setMediaMenu(null);
+          }}
           onToggleFavorite={() => {
-            toggleFavorite(mediaMenu.assetId, !mediaMenu.favorite);
+            const next = !mediaMenu.favorite;
+            for (const id of mediaMenu.assetIds) toggleFavorite(id, next);
             setMediaMenu(null);
           }}
           onDelete={() => {
-            const id = mediaMenu.assetId;
+            const ids = mediaMenu.assetIds;
             setMediaMenu(null);
-            void deleteMediaAsset(id);
+            void deleteMediaAssets(ids);
           }}
         />
       )}
@@ -412,11 +572,13 @@ export function MediaPanel() {
 function MediaContextMenu({
   menu,
   onClose,
+  onAdd,
   onToggleFavorite,
   onDelete,
 }: {
   menu: MediaContextMenuState;
   onClose: () => void;
+  onAdd: () => void;
   onToggleFavorite: () => void;
   onDelete: () => void;
 }) {
@@ -455,9 +617,23 @@ function MediaContextMenu({
         type="button"
         role="menuitem"
         className="media-context-menu__item"
+        onClick={onAdd}
+      >
+        {menu.assetIds.length > 1
+          ? `Add ${menu.assetIds.length} to timeline`
+          : "Add to timeline"}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="media-context-menu__item"
         onClick={onToggleFavorite}
       >
-        {menu.favorite ? "Remove from favorites" : "Add to favorites"}
+        {menu.favorite
+          ? "Remove from favorites"
+          : menu.assetIds.length > 1
+            ? `Add ${menu.assetIds.length} to favorites`
+            : "Add to favorites"}
       </button>
       <button
         type="button"
@@ -465,7 +641,9 @@ function MediaContextMenu({
         className="media-context-menu__item media-context-menu__item--danger"
         onClick={onDelete}
       >
-        Delete
+        {menu.assetIds.length > 1
+          ? `Delete ${menu.assetIds.length}`
+          : "Delete"}
       </button>
     </div>
   );
@@ -889,24 +1067,107 @@ function StickerCard({ entry }: { entry: StickerManifestEntry }) {
   );
 }
 
+function CanvasMediaCard({
+  asset,
+  selected,
+  onSelect,
+  onContextMenu,
+}: {
+  asset: CanvasAssetRef;
+  selected: boolean;
+  onSelect: (e: ReactMouseEvent) => void;
+  onContextMenu: (e: ReactMouseEvent) => void;
+}) {
+  const favorited = !!asset.favorite;
+  const add = () => addCanvasAssetToTimeline(asset.id);
+
+  return (
+    <div
+      className={[
+        "media-card",
+        selected ? "media-card--selected" : "",
+        favorited ? "media-card--favorite" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      draggable
+      title="Click to select · ⌘/Ctrl-click or Shift-click for multiple · right-click for add/delete · double-click or + to add at playhead"
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(e);
+      }}
+      onDoubleClick={add}
+      onContextMenu={onContextMenu}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect({
+            metaKey: e.metaKey,
+            ctrlKey: e.ctrlKey,
+            shiftKey: e.shiftKey,
+          } as ReactMouseEvent);
+        }
+      }}
+      onDragStart={(e) => {
+        e.dataTransfer.setData(CANVAS_DRAG_MIME, asset.id);
+        e.dataTransfer.effectAllowed = "copy";
+      }}
+    >
+      <div className="media-card__thumb media-card__thumb--canvas">
+        <CanvasThumb
+          code={asset.canvas.code}
+          params={asset.canvas.params}
+          durationMs={asset.durationMs}
+        />
+        {favorited && (
+          <span className="media-card__favorite" aria-label="Favorite">
+            <IconHeart size={12} />
+          </span>
+        )}
+        {asset.notes?.trim() && (
+          <span className="media-card__notes" aria-label="Has notes">
+            Notes
+          </span>
+        )}
+        {asset.durationMs > 0 && (
+          <span className="media-card__duration">
+            {formatDuration(asset.durationMs)}
+          </span>
+        )}
+        <MediaCardAddButton
+          label={`Add ${asset.name} to timeline at playhead`}
+          onAdd={add}
+        />
+      </div>
+      <span className="media-card__name" title={asset.name}>
+        {asset.name}
+      </span>
+    </div>
+  );
+}
+
 function MediaCard({
   asset,
   projectPath,
   progress,
+  selected,
+  onSelect,
   onContextMenu,
 }: {
   asset: MediaAssetRef;
   projectPath: string;
   progress?: number;
+  selected: boolean;
+  onSelect: (e: ReactMouseEvent) => void;
   onContextMenu: (e: ReactMouseEvent) => void;
 }) {
-  const selectedMediaId = useEditorStore((s) => s.selectedMediaId);
-  const selectMedia = useEditorStore((s) => s.selectMedia);
   const thumbUrl = useThumbUrl(projectPath, asset.thumbPath);
   const processing = asset.importStatus === "processing";
   const errored = asset.importStatus === "error";
   const ready = !processing && !errored;
-  const selected = selectedMediaId === asset.id;
   const favorited = !!asset.favorite;
 
   return (
@@ -927,20 +1188,26 @@ function MediaCard({
       title={
         errored
           ? asset.importError || "Import failed"
-          : "Click to inspect · right-click for options · double-click or + to add at playhead"
+          : "Click to select · ⌘/Ctrl-click or Shift-click for multiple · right-click for add/delete · double-click or + to add at playhead"
       }
-      onClick={() => selectMedia(asset.id)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(e);
+      }}
       onDoubleClick={() => {
         if (ready) addMediaToTimeline(asset.id);
       }}
       onContextMenu={(e) => {
-        selectMedia(asset.id);
         onContextMenu(e);
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          selectMedia(asset.id);
+          onSelect({
+            metaKey: e.metaKey,
+            ctrlKey: e.ctrlKey,
+            shiftKey: e.shiftKey,
+          } as ReactMouseEvent);
         }
       }}
       onDragStart={(e) => {
@@ -963,6 +1230,11 @@ function MediaCard({
         {favorited && (
           <span className="media-card__favorite" aria-label="Favorite">
             <IconHeart size={12} />
+          </span>
+        )}
+        {asset.notes?.trim() && (
+          <span className="media-card__notes" aria-label="Has notes">
+            Notes
           </span>
         )}
         {asset.kind !== "image" && asset.durationMs > 0 && (

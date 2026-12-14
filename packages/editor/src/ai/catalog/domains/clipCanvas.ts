@@ -9,8 +9,9 @@ registerRecipe(
 Procedural Canvas2D overlay clip (kind=canvas).
 
 ## Create
-- timeline_edit insertCanvas with presetId: tactical_hud | kinetic_lower_third | spectrum_halo | vhs_camcorder
-- OR skill_run canvas.generate { prompt } / canvas.remix { clipId, prompt }
+- skill_run canvas.generate { prompt } invents a new overlay and saves it in the media bin
+- canvas.remix { clipId, prompt } rewrites an existing overlay
+- timeline_edit insertCanvas { canvasAssetId } reuses a bin overlay; insertCanvas { code } only when you already wrote the program
 
 ## Read before edit
 - \`inspect\` kind=clip|selection returns full \`canvas.code\` (skim only has codeLength).

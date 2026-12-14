@@ -123,8 +123,6 @@ const TEXT_KEYS = new Set([
   "shadowOffsetY",
   "retro3DColor",
   "bubble",
-  "stylePresetId",
-  "templateId",
 ]);
 
 function parseRunsPatch(value: unknown): TextRun[] | ToolResult {

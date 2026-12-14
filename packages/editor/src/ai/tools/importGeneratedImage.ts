@@ -42,13 +42,27 @@ export type ImportGeneratedImageResult = {
   mimeType: GeminiImageMime;
 };
 
+export type ImportGeneratedImageIntoMediaOpts = {
+  bytes: ArrayBuffer;
+  mimeType: GeminiImageMime;
+  name: string;
+  durationMs?: number;
+};
+
+export type ImportGeneratedImageIntoMediaResult = {
+  assetId: string;
+  /** Full-size bytes for Action Card thumb downscale. */
+  bytes: Uint8Array;
+  mimeType: GeminiImageMime;
+};
+
 /**
- * Write still bytes into project media, adopt into mediaIndex, place on tracks
- * without committing (MutationBatch-friendly).
+ * Write still bytes into project media and adopt into mediaIndex.
+ * Does not place a timeline clip.
  */
-export async function importGeneratedImageOntoTracks(
-  opts: ImportGeneratedImageOpts,
-): Promise<ImportGeneratedImageResult> {
+export async function importGeneratedImageIntoMedia(
+  opts: ImportGeneratedImageIntoMediaOpts,
+): Promise<ImportGeneratedImageIntoMediaResult> {
   const bridge = getPlatform();
   if (!bridge?.fs?.writeProjectFile) {
     throw new Error("IndieCut bridge unavailable — open in Electron");
@@ -76,9 +90,35 @@ export async function importGeneratedImageOntoTracks(
     kind: "image",
   });
 
+  return {
+    assetId: adopted.id,
+    bytes,
+    mimeType: opts.mimeType,
+  };
+}
+
+/**
+ * Write still bytes into project media, adopt into mediaIndex, place on tracks
+ * without committing (MutationBatch-friendly).
+ */
+export async function importGeneratedImageOntoTracks(
+  opts: ImportGeneratedImageOpts,
+): Promise<ImportGeneratedImageResult> {
+  const imported = await importGeneratedImageIntoMedia({
+    bytes: opts.bytes,
+    mimeType: opts.mimeType,
+    name: opts.name,
+    durationMs: opts.durationMs,
+  });
+  const store = getEditorStore();
+  const durationMs = Math.max(
+    1,
+    Math.round(opts.durationMs ?? AI_IMAGE_DURATION_MS),
+  );
+
   const placed = placeImageOnTracks({
     tracks: opts.tracks,
-    assetId: adopted.id,
+    assetId: imported.assetId,
     targetTrackId: opts.targetTrackId,
     preferOverlay: opts.preferOverlay,
     startMs: opts.startMs,
@@ -94,9 +134,9 @@ export async function importGeneratedImageOntoTracks(
   }
 
   return {
-    assetId: adopted.id,
+    assetId: imported.assetId,
     placed,
-    bytes,
-    mimeType: opts.mimeType,
+    bytes: imported.bytes,
+    mimeType: imported.mimeType,
   };
 }

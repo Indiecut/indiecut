@@ -28,6 +28,59 @@ import type {
 const IMAGE_STILL_MS = 3000;
 const THUMB_MAX = 320;
 
+type VideoAccel = "prefer-hardware" | "prefer-software";
+
+async function convertVideoProxy(opts: {
+  blob: Blob;
+  evenW: number;
+  evenH: number;
+  withAudio: boolean;
+  hardwareAcceleration: VideoAccel;
+  onProgress: (p: number) => void;
+}): Promise<ArrayBuffer | undefined> {
+  const proxyInput = new Input({
+    source: new BlobSource(opts.blob),
+    formats: ALL_FORMATS,
+  });
+  try {
+    const target = new BufferTarget();
+    const output = new Output({
+      format: new Mp4OutputFormat(),
+      target,
+    });
+    const conversion = await Conversion.init({
+      input: proxyInput,
+      output,
+      video: {
+        width: opts.evenW,
+        height: opts.evenH,
+        fit: "fill",
+        codec: "avc",
+        quality: new Quality("medium"),
+        frameRate: 30,
+        hardwareAcceleration: opts.hardwareAcceleration,
+      },
+      audio: opts.withAudio
+        ? {
+            codec: "aac",
+            quality: new Quality({ bitrate: 128_000 }),
+            numberOfChannels: 2,
+            sampleRate: 48000,
+          }
+        : { discard: true },
+    });
+    conversion.onProgress = opts.onProgress;
+    if (!conversion.isValid) {
+      console.warn("Proxy conversion invalid", conversion.discardedTracks);
+      return undefined;
+    }
+    await conversion.execute();
+    return target.buffer ?? undefined;
+  } finally {
+    proxyInput.dispose();
+  }
+}
+
 function post(msg: MediaWorkerResponse, transfer?: Transferable[]) {
   self.postMessage(msg, transfer ?? []);
 }
@@ -267,102 +320,79 @@ async function processJob(req: MediaWorkerRequest): Promise<void> {
     if (kind === "video" && videoTrack) {
       progress(jobId, assetId, "proxy", 0.6);
 
-      // Fresh Input for Conversion (same blob source).
-      const proxyInput = new Input({
-        source: new BlobSource(blob),
-        formats: ALL_FORMATS,
-      });
-      try {
-        const target = new BufferTarget();
-        const output = new Output({
-          format: new Mp4OutputFormat(),
-          target,
-        });
+      // Preserve source aspect (max edge 1280) — do not force 16:9 letterboxing.
+      const srcW = Math.max(1, width ?? 1280);
+      const srcH = Math.max(1, height ?? 720);
+      const maxEdge = 1280;
+      const proxyW =
+        srcW >= srcH
+          ? maxEdge
+          : Math.max(2, Math.round((maxEdge * srcW) / srcH));
+      const proxyH =
+        srcH > srcW
+          ? maxEdge
+          : Math.max(2, Math.round((maxEdge * srcH) / srcW));
+      // Even dimensions help some encoders.
+      const evenW = proxyW % 2 === 0 ? proxyW : proxyW + 1;
+      const evenH = proxyH % 2 === 0 ? proxyH : proxyH + 1;
+      const onProxyProgress = (p: number) => {
+        progress(jobId, assetId, "proxy", 0.6 + p * 0.35);
+      };
 
-        // Preserve source aspect (max edge 1280) — do not force 16:9 letterboxing.
-        const srcW = Math.max(1, width ?? 1280);
-        const srcH = Math.max(1, height ?? 720);
-        const maxEdge = 1280;
-        const proxyW =
-          srcW >= srcH
-            ? maxEdge
-            : Math.max(2, Math.round((maxEdge * srcW) / srcH));
-        const proxyH =
-          srcH > srcW
-            ? maxEdge
-            : Math.max(2, Math.round((maxEdge * srcH) / srcW));
-        // Even dimensions help some encoders.
-        const evenW = proxyW % 2 === 0 ? proxyW : proxyW + 1;
-        const evenH = proxyH % 2 === 0 ? proxyH : proxyH + 1;
+      const attempts: Array<{
+        accel: VideoAccel;
+        withAudio: boolean;
+        label: string;
+      }> = [
+        {
+          accel: "prefer-hardware",
+          withAudio: hasAudio,
+          label: "hardware",
+        },
+        ...(hasAudio
+          ? [
+              {
+                accel: "prefer-hardware" as const,
+                withAudio: false,
+                label: "hardware video-only",
+              },
+            ]
+          : []),
+        {
+          accel: "prefer-software",
+          withAudio: hasAudio,
+          label: "software",
+        },
+        ...(hasAudio
+          ? [
+              {
+                accel: "prefer-software" as const,
+                withAudio: false,
+                label: "software video-only",
+              },
+            ]
+          : []),
+      ];
 
-        const conversion = await Conversion.init({
-          input: proxyInput,
-          output,
-          video: {
-            width: evenW,
-            height: evenH,
-            fit: "fill",
-            codec: "avc",
-            quality: new Quality("medium"),
-            frameRate: 30,
-          },
-          audio: hasAudio
-            ? {
-                codec: "aac",
-                quality: new Quality({ bitrate: 128_000 }),
-                numberOfChannels: 2,
-                sampleRate: 48000,
-              }
-            : { discard: true },
-        });
-
-        conversion.onProgress = (p) => {
-          progress(jobId, assetId, "proxy", 0.6 + p * 0.35);
-        };
-
-        if (!conversion.isValid) {
-          console.warn("Proxy conversion invalid", conversion.discardedTracks);
-        } else {
-          try {
-            await conversion.execute();
-            if (target.buffer) proxyMp4 = target.buffer;
-          } catch (convErr) {
-            // Retry video-only if audio encode path fails in the worker.
-            console.warn("Proxy with audio failed; retrying video-only", convErr);
-            const retryInput = new Input({
-              source: new BlobSource(blob),
-              formats: ALL_FORMATS,
-            });
-            try {
-              const retryTarget = new BufferTarget();
-              const retryOutput = new Output({
-                format: new Mp4OutputFormat(),
-                target: retryTarget,
-              });
-              const retry = await Conversion.init({
-                input: retryInput,
-                output: retryOutput,
-                video: {
-                  width: evenW,
-                  height: evenH,
-                  fit: "fill",
-                  codec: "avc",
-                  quality: new Quality("medium"),
-                  frameRate: 30,
-                },
-                audio: { discard: true },
-              });
-              if (retry.isValid) {
-                await retry.execute();
-                if (retryTarget.buffer) proxyMp4 = retryTarget.buffer;
-              }
-            } finally {
-              retryInput.dispose();
-            }
-          }
+      let lastErr: unknown;
+      for (const attempt of attempts) {
+        try {
+          proxyMp4 = await convertVideoProxy({
+            blob,
+            evenW,
+            evenH,
+            withAudio: attempt.withAudio,
+            hardwareAcceleration: attempt.accel,
+            onProgress: onProxyProgress,
+          });
+          if (proxyMp4) break;
+        } catch (convErr) {
+          lastErr = convErr;
+          console.warn(`Proxy ${attempt.label} failed`, convErr);
         }
-      } finally {
-        proxyInput.dispose();
+      }
+      if (!proxyMp4 && lastErr) {
+        console.warn("Proxy conversion produced no file", lastErr);
       }
       progress(jobId, assetId, "proxy", 1);
     } else {

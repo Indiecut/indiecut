@@ -113,4 +113,28 @@ describe("inspectConfirmGate", () => {
     assert.ok(plan);
     assert.match(plan.summary, /resolutionMode/);
   });
+
+  it("gates project resolutionMode patch passed as opsJson", () => {
+    const plan = inspectConfirmGate(
+      [
+        {
+          id: "1",
+          name: "document_patch",
+          input: {
+            opsJson: JSON.stringify([
+              {
+                op: "set",
+                target: "project",
+                path: "resolutionMode",
+                value: "1080p",
+              },
+            ]),
+          },
+        },
+      ],
+      [],
+    );
+    assert.ok(plan);
+    assert.match(plan.summary, /resolutionMode/);
+  });
 });

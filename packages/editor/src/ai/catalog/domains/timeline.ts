@@ -102,7 +102,7 @@ registerCapability({
   domain: "timeline",
   title: "Insert sticker",
   summary:
-    "Insert a sticker from the catalog. Use stickerId shape or shape:<preset> (circle|star|hexagon|heart|arrow|…) for vector shapes; optional stickerStyle { shapePreset, points, fill, stroke, strokeWidth }.",
+    "Insert a vector shape sticker only. stickerId shape or shape:<preset> (circle|star|hexagon|heart|arrow|…). Drawn stickers use skill_run image.generate asSticker or image.generateStickerPack.",
   verbs: ["timeline"],
   targets: ["timeline"],
   risk: "safe",
@@ -114,6 +114,11 @@ registerCapability({
     trackId: z.string().optional(),
     stickerStyle: z.record(z.string(), z.unknown()).optional(),
   }),
+  constraints: [
+    "Kinetic / bundled 500 sticker catalog is editor UI only — agents cannot list or insert those ids",
+    "Drawn stickers, icons, and cutouts → skill_run image.generate with asSticker:true, or image.generateStickerPack for packs (packs land in media; then insertMedia)",
+    "Optional stickerStyle { shapePreset, points, fill, stroke, strokeWidth } on shape stickers",
+  ],
 });
 
 registerCapability({
@@ -121,7 +126,7 @@ registerCapability({
   domain: "timeline",
   title: "Place media",
   summary:
-    "Place an existing library audio, video, or image asset on the timeline; loopCount places back-to-back copies",
+    "Place an existing library audio, video, or image asset on the timeline; loopCount places back-to-back copies, startMsList places one copy per start time, volumeDb sets gain",
   verbs: ["timeline"],
   targets: ["timeline", "media"],
   risk: "safe",
@@ -132,13 +137,20 @@ registerCapability({
     durationMs: z.number().optional(),
     trackId: z.string().optional(),
     loopCount: z.number().int().min(1).max(64).optional(),
+    startMsList: z.array(z.number()).min(1).max(500).optional(),
+    volumeDb: z.number().optional(),
+    returnClipIds: z.boolean().optional(),
     snap: z.boolean().optional(),
   }),
   status: "experimental",
   constraints: [
     "Media must already exist in the project media library",
+    "Generated sticker-pack PNGs live in media — place each one here at the scene times it belongs",
     "Supports audio (audio lanes) and video/image (video/overlay lanes)",
-    "loopCount (1-64) places N back-to-back copies; result includes clipIds",
+    "loopCount (1-64) places N back-to-back copies",
+    "startMsList (1-500 ms values) places one copy at each exact start time in one Undo; not combined with startMs or loopCount",
+    "volumeDb sets audio.volumeDb on every placed copy (0 = unity); audio/video only",
+    "Several copies return { count, firstClipId, lastClipId, trackIds }; pass returnClipIds:true for every clipId",
     "snap defaults to false",
   ],
 });
@@ -148,13 +160,13 @@ registerCapability({
   domain: "timeline",
   title: "Insert canvas overlay",
   summary:
-    "Place a procedural canvas overlay from presetId (tactical_hud, kinetic_lower_third, spectrum_halo, vhs_camcorder) or raw code",
+    "Place a procedural canvas overlay from canvasAssetId (media bin) or raw code. Prefer skill_run canvas.generate for new looks.",
   verbs: ["timeline"],
   targets: ["timeline"],
   risk: "safe",
   schema: z.object({
     action: z.literal("insertCanvas"),
-    presetId: z.string().optional(),
+    canvasAssetId: z.string().optional(),
     code: z.string().optional(),
     name: z.string().optional(),
     category: z.string().optional(),
@@ -165,7 +177,8 @@ registerCapability({
     snap: z.boolean().optional(),
   }),
   constraints: [
-    "Prefer presetId for known looks; use skill_run canvas.generate for freeform AI synthesis",
+    "Invent overlays with skill_run canvas.generate; do not use canvas presets",
+    "Reuse a bin overlay with canvasAssetId from inspect kind=media (kind=canvas)",
     "code must be a function body for (ctx,w,h,t,dur,p,utils) — validated before place",
   ],
 });

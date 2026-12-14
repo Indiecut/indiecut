@@ -497,6 +497,19 @@ export type CanvasClipParams = {
   runtimeError?: string | null;
 };
 
+/** Reusable procedural canvas overlay stored in the media bin. */
+export type CanvasAssetRef = {
+  id: string;
+  name: string;
+  category?: string;
+  durationMs: number;
+  blendMode?: BlendMode;
+  canvas: CanvasClipParams;
+  favorite?: boolean;
+  /** Task-list notes; same contract as media bin items. */
+  notes?: string;
+};
+
 /** Audio-lane mix — volume / fades / pitch. */
 export type AudioMixParams = {
   /** Gain in dB; default 0 */
@@ -609,6 +622,11 @@ export type MediaAssetRef = {
   importError?: string;
   /** User-starred asset; shown under the Favorites media filter. */
   favorite?: boolean;
+  /**
+   * Task-list notes attached to this media. Each line is a job: `- [ ]` still
+   * to do, `- [x]` already done. Agents follow open tasks, then mark them done.
+   */
+  notes?: string;
 };
 
 /**
@@ -636,6 +654,8 @@ export type Clip = {
   id: string;
   kind: ClipKind;
   mediaId?: string;
+  /** Library canvas asset this clip was placed from. */
+  canvasAssetId?: string;
   /** Bundled kinetic sticker id (e.g. k001) — not in mediaIndex. */
   stickerId?: string;
   /** Per-clip sticker look (palette / die-cut / stroke). */
@@ -715,6 +735,13 @@ export type ProjectDocument = {
   playheadMs: number;
   tracks: Track[];
   mediaIndex: MediaAssetRef[];
+  /** AI / project canvas overlays reusable from the Media bin. */
+  canvasIndex: CanvasAssetRef[];
+  /**
+   * Project-level task list. Same checklist contract as media-bin notes:
+   * `- [ ]` still to do, `- [x]` already done.
+   */
+  notes?: string;
   updatedAt: string;
 };
 

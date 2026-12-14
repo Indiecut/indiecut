@@ -20,7 +20,7 @@ Requires an existing caption clip (skill_run captions.auto or UI).
 - \`caption.speed\` — cue timing speed (1 = original)
 
 ## Presets (apply fields yourself)
-classic / netflix / yellow-sub style looks live in the UI; invent karaoke with wordHighlight=true + bright highlightColor.
+Caption look presets live in the UI; invent the look by writing caption.style fields. Karaoke: wordHighlight=true + bright highlightColor.
 
 ## Safe zone
 Use inspect(kind=project).safeZone insets when placing captions for TikTok 9:16.

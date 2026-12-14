@@ -1,5 +1,4 @@
 import { getEditorStore } from "../../store/editorStore";
-import { createDefaultRemoveBg } from "../../project/removeBgDefaults";
 import {
   editImage,
   geminiAspectFromProject,
@@ -8,12 +7,24 @@ import {
 } from "../providers/gemini";
 import { getAiSecretsCached } from "../secrets/aiSecrets";
 import { capturePreviewComposite } from "../../preview/previewWorkerClient";
+import { bakeGreenScreenImageToPng } from "./bakeStickerAlpha";
 import { captureSourceFrameBytes } from "./captureTools";
-import { importGeneratedImageOntoTracks } from "./importGeneratedImage";
+import {
+  importGeneratedImageIntoMedia,
+  importGeneratedImageOntoTracks,
+} from "./importGeneratedImage";
 import {
   promptImpliesStickerCutout,
   withStickerGreenScreen,
 } from "./stickerGreenScreen";
+import {
+  inferStickerPackMode,
+  normalizeStickerPackItems,
+  resolveStickerPackLayout,
+  validateStickerPackItems,
+  withStickerPackGreenScreen,
+} from "./stickerPackLayout";
+import { splitStickerPackSheet } from "./splitStickerPackSheet";
 import type { MutationBatch } from "./mutationBatch";
 import type { ToolResult } from "./types";
 
@@ -79,6 +90,149 @@ function parseTiming(input: Record<string, unknown>): {
   };
 }
 
+export async function executeImageGenerateStickerPack(
+  input: Record<string, unknown>,
+  batch: MutationBatch,
+  signal?: AbortSignal,
+): Promise<ToolResult> {
+  const apiKey = getAiSecretsCached().geminiKey;
+  if (!apiKey) {
+    return {
+      ok: false,
+      summary: "Gemini API key not set — add it in Settings → AI",
+      data: { error: "gemini_key_missing" },
+    };
+  }
+
+  const items = normalizeStickerPackItems(input.items);
+  const mode = inferStickerPackMode(items.length, input.mode);
+  const validated = validateStickerPackItems(mode, items);
+  if (!validated.ok) {
+    return {
+      ok: false,
+      summary: validated.message,
+      data: { error: "invalid_sticker_pack_items", message: validated.message },
+    };
+  }
+
+  let layout;
+  try {
+    layout = resolveStickerPackLayout(mode, items.length);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "invalid layout";
+    return {
+      ok: false,
+      summary: message,
+      data: { error: "invalid_sticker_pack_layout", message },
+    };
+  }
+
+  const style =
+    typeof input.style === "string" && input.style.trim()
+      ? input.style.trim()
+      : undefined;
+  const generatePrompt = withStickerPackGreenScreen({
+    mode,
+    items,
+    style,
+    layout,
+  });
+
+  try {
+    const generated = await generateImage({
+      apiKey,
+      prompt: generatePrompt,
+      aspectRatio: layout.aspectRatio,
+      signal,
+    });
+
+    const split = await splitStickerPackSheet({
+      bytes: generated.bytes,
+      mimeType: generated.mimeType,
+      layout,
+      labels: items,
+    });
+    if (!split.ok) {
+      return {
+        ok: false,
+        summary: `Sticker pack split failed: ${split.message}`,
+        data: {
+          error: "sticker_pack_split_failed",
+          skill: "image.generateStickerPack",
+          message: split.message,
+          failedLabels: split.failedLabels,
+        },
+      };
+    }
+
+    const mediaIds: string[] = [];
+    const packItems: Array<{
+      label: string;
+      mediaId: string;
+    }> = [];
+
+    let firstThumb: { bytes: Uint8Array; mimeType: "image/png" } | null = null;
+
+    for (const sticker of split.stickers) {
+      const short =
+        sticker.label.length > 40
+          ? `${sticker.label.slice(0, 37)}…`
+          : sticker.label;
+      const imported = await importGeneratedImageIntoMedia({
+        bytes: sticker.bytes,
+        mimeType: "image/png",
+        name: `AI sticker: ${short}`,
+      });
+      mediaIds.push(imported.assetId);
+      packItems.push({
+        label: sticker.label,
+        mediaId: imported.assetId,
+      });
+      if (!firstThumb) {
+        firstThumb = { bytes: imported.bytes, mimeType: "image/png" };
+      }
+    }
+
+    const summary = `Generated sticker pack (${packItems.length} transparent PNGs in media)`;
+    batch.labels.push(summary);
+    batch.dirty = true;
+    if (firstThumb) {
+      batch.resultThumb = {
+        bytes: firstThumb.bytes,
+        mimeType: firstThumb.mimeType,
+        detail: `${mode} pack → ${packItems.map((p) => p.label).join(", ")}`,
+      };
+    }
+
+    return {
+      ok: true,
+      summary,
+      data: {
+        ok: true,
+        skill: "image.generateStickerPack",
+        mode,
+        items: packItems.map((p) => p.label),
+        mediaIds,
+        stickers: packItems,
+        failedLabels: split.failedLabels,
+        next: "Place pack stickers later with timeline_edit insertMedia using each mediaId at the scene times they belong.",
+      },
+      mutated: true,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "generate failed";
+    return {
+      ok: false,
+      summary: `Sticker pack generate failed: ${message}`,
+      data: {
+        error: "image_generate_sticker_pack_failed",
+        skill: "image.generateStickerPack",
+        message,
+      },
+    };
+  }
+}
+
 export async function executeImageGenerate(
   input: Record<string, unknown>,
   batch: MutationBatch,
@@ -117,9 +271,22 @@ export async function executeImageGenerate(
     });
     const short =
       prompt.length > 48 ? `${prompt.slice(0, 45)}…` : prompt;
+
+    let importBytes = generated.bytes;
+    let importMime: GeminiImageMime = generated.mimeType;
+    if (asSticker) {
+      const baked = await bakeGreenScreenImageToPng({
+        bytes: generated.bytes,
+        mimeType: generated.mimeType,
+        tightCrop: true,
+      });
+      importBytes = baked.bytes;
+      importMime = "image/png";
+    }
+
     const imported = await importGeneratedImageOntoTracks({
-      bytes: generated.bytes,
-      mimeType: generated.mimeType,
+      bytes: importBytes,
+      mimeType: importMime,
       name: asSticker ? `AI sticker: ${short}` : `AI: ${short}`,
       tracks: batch.tracks,
       startMs: timing.startMs,
@@ -128,16 +295,15 @@ export async function executeImageGenerate(
       preferOverlay: asSticker,
       targetTrackId:
         typeof input.trackId === "string" ? input.trackId : undefined,
-      removeBg: asSticker ? createDefaultRemoveBg() : undefined,
     });
     const detail = asSticker
-      ? `Sticker “${short}” → ${imported.placed.clip.id} @ ${Math.round(imported.placed.clip.startMs)}ms (remove-bg on)`
+      ? `Sticker “${short}” → ${imported.placed.clip.id} @ ${Math.round(imported.placed.clip.startMs)}ms (transparent PNG)`
       : `Generated “${short}” → ${imported.placed.clip.id} @ ${Math.round(imported.placed.clip.startMs)}ms`;
     return applyImagePlacement(
       batch,
       imported,
       asSticker
-        ? `Generated sticker at playhead (remove-bg on)`
+        ? `Generated sticker at playhead (transparent PNG)`
         : `Generated image at playhead`,
       detail,
     );

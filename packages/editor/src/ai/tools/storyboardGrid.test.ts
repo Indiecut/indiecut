@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   clampStoryboardFrameCount,
   formatStoryboardLabel,
+  resolveStoryboardTimes,
   sampleStoryboardTimes,
   storyboardGridLayout,
 } from "./storyboardGrid";
@@ -23,6 +24,31 @@ describe("storyboardGrid", () => {
   it("formats labels", () => {
     assert.equal(formatStoryboardLabel(250), "250ms");
     assert.equal(formatStoryboardLabel(1500), "1.50s");
+  });
+
+  it("resolves explicit timesMs in the given order", () => {
+    const r = resolveStoryboardTimes({ timesMs: [4000, 1200.4, 9000] });
+    assert.ok(r.ok);
+    assert.deepEqual(r.times, [4000, 1200, 9000]);
+    assert.equal(r.startMs, 1200);
+    assert.equal(r.endMs, 9000);
+  });
+
+  it("rejects invalid timesMs and missing ranges", () => {
+    const tooMany = resolveStoryboardTimes({ timesMs: Array(10).fill(0) });
+    assert.equal(tooMany.ok, false);
+    const empty = resolveStoryboardTimes({ timesMs: [] });
+    assert.equal(empty.ok, false);
+    const nonNumber = resolveStoryboardTimes({ timesMs: [1, "2"] });
+    assert.equal(nonNumber.ok, false);
+    const missing = resolveStoryboardTimes({});
+    assert.ok(!missing.ok && missing.data.error === "missing_range");
+  });
+
+  it("falls back to evenly sampled range", () => {
+    const r = resolveStoryboardTimes({ startMs: 0, endMs: 3000, frames: 4 });
+    assert.ok(r.ok);
+    assert.deepEqual(r.times, [0, 1000, 2000, 3000]);
   });
 
   it("picks grid layout", () => {

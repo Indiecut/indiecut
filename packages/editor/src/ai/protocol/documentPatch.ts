@@ -20,6 +20,7 @@ import type {
   Track,
   TransitionParams,
 } from "../../project/types";
+import { writeMediaNotes, writeProjectNotes } from "../../media/mediaNotes";
 import { getEditorStore } from "../../store/editorStore";
 import { getCapability } from "../catalog/register";
 import {
@@ -38,6 +39,7 @@ import {
   type ProjectHeaderSnapshot,
 } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
+import { resolveOpsInput } from "./opsInput";
 
 const TRANSITION_PRESET_ALIASES: Record<string, string> = {
   dissolve: "cross_dissolve",
@@ -1025,10 +1027,32 @@ function applyProjectOp(
   op: Record<string, unknown>,
 ): ToolResult {
   const path = typeof op.path === "string" ? op.path : "";
+  if (path === "notes") {
+    const value = op.op === "unset" ? "" : op.value;
+    const written = writeProjectNotes(value);
+    markBatchDirty(
+      batch,
+      written.item.hasNotes ? "Set project notes" : "Cleared project notes",
+    );
+    return {
+      ok: true,
+      summary: written.item.hasNotes ? "Set project notes" : "Cleared project notes",
+      data: {
+        ok: true,
+        target: "project",
+        path,
+        notes: written.item.notes,
+        openTasks: written.item.openTasks,
+        openCount: written.item.openCount,
+        doneCount: written.item.doneCount,
+      },
+      mutated: true,
+    };
+  }
   if (!PROJECT_PATHS.has(path as keyof ProjectHeaderSnapshot)) {
     return {
       ok: false,
-      summary: `Unknown project path: ${path}. Call capability_describe on project.spec.`,
+      summary: `Unknown project path: ${path}. Call capability_describe on project.spec or project.notes.`,
       data: { error: "unknown_path", path, hint: "project.spec" },
     };
   }
@@ -1200,6 +1224,65 @@ function applyTrackFlagsOp(
   };
 }
 
+function applyMediaNotesOp(
+  batch: MutationBatch,
+  op: Record<string, unknown>,
+): ToolResult {
+  const path = typeof op.path === "string" ? op.path : "notes";
+  if (path !== "notes") {
+    return {
+      ok: false,
+      summary: `Unknown media path: ${path}. Use path notes.`,
+      data: { error: "unknown_path", path, hint: "media.notes" },
+    };
+  }
+  const id =
+    (typeof op.mediaId === "string" ? op.mediaId.trim() : "") ||
+    getEditorStore().selectedMediaId ||
+    "";
+  if (!id) {
+    return {
+      ok: false,
+      summary: "mediaId is required for target=media",
+      data: { error: "missing_mediaId" },
+    };
+  }
+  const value = op.op === "unset" ? "" : op.value;
+  const written = writeMediaNotes(id, value);
+  if (!written.ok) {
+    return {
+      ok: false,
+      summary:
+        written.error === "unknown_media"
+          ? `Unknown media: ${id}`
+          : "Could not write media notes",
+      data: { error: written.error, mediaId: id },
+    };
+  }
+  markBatchDirty(
+    batch,
+    written.item.hasNotes
+      ? `Set notes on ${written.item.name}`
+      : `Cleared notes on ${written.item.name}`,
+  );
+  return {
+    ok: true,
+    summary: written.item.hasNotes
+      ? `Set notes on ${written.item.name}`
+      : `Cleared notes on ${written.item.name}`,
+    data: {
+      ok: true,
+      mediaId: written.item.id,
+      notes: written.item.notes,
+      hasNotes: written.item.hasNotes,
+      tasks: written.item.tasks,
+      openTasks: written.item.openTasks,
+      doneTasks: written.item.doneTasks,
+    },
+    mutated: true,
+  };
+}
+
 function applySetOp(
   batch: MutationBatch,
   op: Record<string, unknown>,
@@ -1208,6 +1291,7 @@ function applySetOp(
   if (target === "project") return applyProjectOp(batch, op);
   if (target === "session") return applySessionOp(batch, op);
   if (target === "track") return applyTrackFlagsOp(batch, op);
+  if (target === "media") return applyMediaNotesOp(batch, op);
 
   if (target !== "clip") {
     return {
@@ -1249,14 +1333,8 @@ export function executeDocumentPatch(
   input: Record<string, unknown>,
   batch: MutationBatch,
 ): ToolResult {
-  const ops = input.ops;
-  if (!Array.isArray(ops) || ops.length === 0) {
-    return {
-      ok: false,
-      summary: "ops must be a non-empty array",
-      data: { error: "invalid_ops" },
-    };
-  }
+  const ops = resolveOpsInput(input);
+  if (!Array.isArray(ops)) return ops;
 
   const results: Array<Record<string, unknown>> = [];
   let anyMutated = false;

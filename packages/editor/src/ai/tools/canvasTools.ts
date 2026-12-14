@@ -4,6 +4,7 @@ import {
   hasAnthropicKey,
 } from "../secrets/aiSecrets";
 import { streamMessage } from "../providers/anthropic";
+import { canvasAssetFromParams } from "../../canvas/canvasLibrary";
 import { placeCanvasOnTracks } from "../../media/addCanvasToTimeline";
 import type { CanvasClipParams, Clip } from "../../project/types";
 import { findClip, getEditorStore } from "../../store/editorStore";
@@ -179,10 +180,18 @@ export async function executeCanvasGenerate(
       signal,
     );
     const store = getEditorStore();
+    const asset = canvasAssetFromParams({
+      canvas,
+      durationMs:
+        typeof input.durationMs === "number" ? input.durationMs : 4000,
+      blendMode,
+    });
+    store.upsertCanvasAsset(asset);
     const placed = placeCanvasOnTracks({
       tracks: batch.tracks,
       canvas,
       blendMode,
+      canvasAssetId: asset.id,
       targetTrackId:
         typeof input.trackId === "string" ? input.trackId : undefined,
       startMs:
@@ -209,6 +218,7 @@ export async function executeCanvasGenerate(
       data: {
         clipId: placed.clip.id,
         trackId: placed.trackId,
+        canvasAssetId: asset.id,
         name: canvas.name,
         category: canvas.category,
       },
@@ -281,6 +291,23 @@ export async function executeCanvasRemix(
         },
       },
     };
+    if (found.clip.canvasAssetId) {
+      const store = getEditorStore();
+      const existing = (store.project.canvasIndex ?? []).find(
+        (a) => a.id === found.clip.canvasAssetId,
+      );
+      store.upsertCanvasAsset(
+        canvasAssetFromParams({
+          id: found.clip.canvasAssetId,
+          canvas: nextClip.canvas!,
+          durationMs: nextClip.durationMs,
+          blendMode: nextClip.blendMode,
+        }),
+      );
+      if (existing?.favorite) {
+        store.patchCanvasAsset(found.clip.canvasAssetId, { favorite: true });
+      }
+    }
     batch.tracks = batch.tracks.map((t) =>
       t.id !== found.track.id
         ? t

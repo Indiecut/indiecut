@@ -9,8 +9,7 @@ import {
 } from "../../preview/previewWorkerClient";
 import { getEditorStore } from "../../store/editorStore";
 import {
-  clampStoryboardFrameCount,
-  sampleStoryboardTimes,
+  resolveStoryboardTimes,
   stitchStoryboardGrid,
 } from "./storyboardGrid";
 import type { ToolResult } from "./types";
@@ -389,38 +388,20 @@ export async function executeCaptureFrameAt(
 }
 
 /**
- * MCP: N evenly spaced composites stitched into one contact-sheet JPEG.
+ * MCP: N composites (evenly spaced over a range, or explicit timesMs) stitched
+ * into one contact-sheet JPEG.
  */
 export async function executeCaptureStoryboard(
   input: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<ToolResult> {
-  const startMs =
-    typeof input.startMs === "number" && Number.isFinite(input.startMs)
-      ? input.startMs
-      : NaN;
-  const endMs =
-    typeof input.endMs === "number" && Number.isFinite(input.endMs)
-      ? input.endMs
-      : NaN;
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
-    return {
-      ok: false,
-      summary: "startMs and endMs are required (milliseconds)",
-      data: { error: "missing_range" },
-    };
+  const resolved = resolveStoryboardTimes(input);
+  if (!resolved.ok) {
+    return { ok: false, summary: resolved.summary, data: resolved.data };
   }
-  if (endMs <= startMs) {
-    return {
-      ok: false,
-      summary: "endMs must be greater than startMs",
-      data: { error: "invalid_range", startMs, endMs },
-    };
-  }
-
-  const frames = clampStoryboardFrameCount(input.frames);
+  const { times, startMs, endMs } = resolved;
+  const frames = times.length;
   const { maxWidth, quality } = parseCaptureQuality(input);
-  const times = sampleStoryboardTimes(startMs, endMs, frames);
 
   const store = getEditorStore();
   const prevMs = store.project.playheadMs;
