@@ -4,6 +4,7 @@ import type { AiTextSummary } from "./textSummary";
 export type AiSkillId =
   | "timeline"
   | "image.generate"
+  | "image.generateStickerPack"
   | "image.editFrame"
   | "canvas.generate"
   | "canvas.remix"

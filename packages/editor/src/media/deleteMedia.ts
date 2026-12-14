@@ -1,7 +1,7 @@
 import { getPlatform } from "@indiecut/platform";
 import { resolveMediaAbsolutePath } from "../project/mediaPath";
 import { saveProjectNow } from "../project/session";
-import type { MediaAssetRef } from "../project/types";
+import type { CanvasAssetRef, MediaAssetRef } from "../project/types";
 import { getEditorStore } from "../store/editorStore";
 
 function isProjectLocalPath(storedPath: string): boolean {
@@ -42,31 +42,64 @@ async function unlinkAssetFiles(
   );
 }
 
-/** Confirm + remove media from the bin, timeline clips, and project-local files. */
-export async function deleteMediaAsset(assetId: string): Promise<boolean> {
-  const store = getEditorStore();
-  const asset = store.project.mediaIndex.find((m) => m.id === assetId);
-  if (!asset) return false;
-
+function countTimelineUses(
+  tracks: { clips: { mediaId?: string; canvasAssetId?: string }[] }[],
+  mediaIds: Set<string>,
+  canvasIds: Set<string>,
+): number {
   let used = 0;
-  for (const track of store.project.tracks) {
+  for (const track of tracks) {
     for (const clip of track.clips) {
-      if (clip.mediaId === assetId) used += 1;
+      if (clip.mediaId && mediaIds.has(clip.mediaId)) used += 1;
+      if (clip.canvasAssetId && canvasIds.has(clip.canvasAssetId)) used += 1;
     }
   }
+  return used;
+}
 
+/** Confirm + remove media from the bin, timeline clips, and project-local files. */
+export async function deleteMediaAsset(assetId: string): Promise<boolean> {
+  return deleteMediaAssets([assetId]);
+}
+
+/** Confirm once, then delete every selected bin asset (media or canvas). */
+export async function deleteMediaAssets(assetIds: string[]): Promise<boolean> {
+  const store = getEditorStore();
+  const unique = [...new Set(assetIds)];
+  const assets = unique
+    .map((id) => store.project.mediaIndex.find((m) => m.id === id))
+    .filter((m): m is MediaAssetRef => Boolean(m));
+  const canvases = unique
+    .map((id) => (store.project.canvasIndex ?? []).find((c) => c.id === id))
+    .filter((c): c is CanvasAssetRef => Boolean(c));
+  if (assets.length === 0 && canvases.length === 0) return false;
+
+  const mediaIds = new Set(assets.map((a) => a.id));
+  const canvasIds = new Set(canvases.map((c) => c.id));
+  const used = countTimelineUses(store.project.tracks, mediaIds, canvasIds);
+  const total = assets.length + canvases.length;
+  const names =
+    total === 1
+      ? `“${assets[0]?.name ?? canvases[0]?.name}”`
+      : `${total} items`;
   const message =
     used > 0
-      ? `“${asset.name}” is used by ${used} clip${used === 1 ? "" : "s"} on the timeline. Delete it and remove those clips?`
-      : `Delete “${asset.name}” from this project?`;
+      ? `${names} ${total === 1 ? "is" : "are"} used by ${used} clip${used === 1 ? "" : "s"} on the timeline. Delete ${total === 1 ? "it" : "them"} and remove those clips?`
+      : total === 1
+        ? `Delete ${names} from this project?`
+        : `Delete ${names} from this project?`;
   if (!window.confirm(message)) return false;
 
   const projectPath = store.project.projectPath;
-  const removed = store.removeMediaAsset(assetId);
-  if (!removed) return false;
+  for (const asset of assets) {
+    store.removeMediaAsset(asset.id);
+  }
+  for (const canvas of canvases) {
+    store.removeCanvasAsset(canvas.id);
+  }
 
-  if (projectPath) {
-    await unlinkAssetFiles(projectPath, asset);
+  if (projectPath && assets.length > 0) {
+    await Promise.all(assets.map((asset) => unlinkAssetFiles(projectPath, asset)));
     try {
       await saveProjectNow();
     } catch (err) {

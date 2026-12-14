@@ -5,6 +5,7 @@ import {
   coerceTransform3D,
 } from "../engine/animatable";
 import { normalizeTextProps } from "../text/runs";
+import { ensureProjectCanvasLibrary } from "../canvas/canvasLibrary";
 import { createEmptyProject } from "./createProject";
 import type {
   BlendMode,
@@ -20,6 +21,7 @@ import type {
   MaskBoolean,
   MaskTextProps,
   MaskType,
+  CanvasAssetRef,
   MediaAssetRef,
   MediaImportStatus,
   MediaKind,
@@ -361,6 +363,35 @@ function parseMediaAsset(raw: unknown): MediaAssetRef | null {
     importError:
       typeof raw.importError === "string" ? raw.importError : undefined,
     favorite: raw.favorite === true ? true : undefined,
+    notes:
+      typeof raw.notes === "string" && raw.notes.trim()
+        ? raw.notes
+        : undefined,
+  };
+}
+
+function parseCanvasAsset(raw: unknown): CanvasAssetRef | null {
+  if (!isPlainObject(raw)) return null;
+  const id = asString(raw.id, "");
+  const canvas = parseCanvasParams(raw.canvas);
+  if (!id || !canvas) return null;
+  const blendMode =
+    typeof raw.blendMode === "string" &&
+    BLEND_MODES.has(raw.blendMode as BlendMode)
+      ? (raw.blendMode as BlendMode)
+      : undefined;
+  return {
+    id,
+    name: asString(raw.name, canvas.name || id),
+    category: typeof raw.category === "string" ? raw.category : canvas.category,
+    durationMs: asNumber(raw.durationMs, 4000),
+    blendMode,
+    canvas,
+    favorite: raw.favorite === true ? true : undefined,
+    notes:
+      typeof raw.notes === "string" && raw.notes.trim()
+        ? raw.notes
+        : undefined,
   };
 }
 
@@ -376,6 +407,8 @@ function parseClip(raw: unknown): Clip | null {
     id,
     kind: kind as ClipKind,
     mediaId: typeof raw.mediaId === "string" ? raw.mediaId : undefined,
+    canvasAssetId:
+      typeof raw.canvasAssetId === "string" ? raw.canvasAssetId : undefined,
     stickerId: typeof raw.stickerId === "string" ? raw.stickerId : undefined,
     stickerStyle: parseStickerStyle(raw.stickerStyle),
     startMs: asNumber(raw.startMs, 0),
@@ -1271,8 +1304,12 @@ export function parseProjectJson(raw: string): ProjectDocument {
   const mediaIndex = mediaRaw
     .map(parseMediaAsset)
     .filter((m): m is MediaAssetRef => m !== null);
+  const canvasRaw = Array.isArray(parsed.canvasIndex) ? parsed.canvasIndex : [];
+  const canvasIndex = canvasRaw
+    .map(parseCanvasAsset)
+    .filter((c): c is CanvasAssetRef => c !== null);
 
-  return {
+  return ensureProjectCanvasLibrary({
     version: 4,
     id: asString(parsed.id, defaults.id),
     title: asString(parsed.title, defaults.title),
@@ -1287,6 +1324,7 @@ export function parseProjectJson(raw: string): ProjectDocument {
     playheadMs: asNumber(parsed.playheadMs, 0),
     tracks: tracks.length > 0 ? tracks : defaults.tracks,
     mediaIndex,
+    canvasIndex,
     updatedAt: asString(parsed.updatedAt, new Date().toISOString()),
-  };
+  });
 }

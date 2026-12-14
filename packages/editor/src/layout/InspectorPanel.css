@@ -320,6 +320,38 @@
   margin: 8px 0 0;
 }
 
+.inspector-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.inspector-notes__label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.inspector-notes__input {
+  width: 100%;
+  min-height: 108px;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border);
+  background: var(--bg-input, #14171b);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.inspector-notes__input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 /* —— Video Basic —— */
 
 .inspector-video {

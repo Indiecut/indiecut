@@ -33,6 +33,7 @@ import { clipLocalMs, timelineDurationMs } from "../engine/time";
 import type { ExportProgress, ExportSettings } from "../export/types";
 import { isCloudAiAvailable } from "../ai/isCloudAiAvailable";
 import { saveChatUiPrefs } from "../prefs/appPrefs";
+import { ensureProjectCanvasLibrary } from "../canvas/canvasLibrary";
 import { createEmptyProject } from "../project/createProject";
 import {
   alignProjectSizeToAspect,
@@ -42,6 +43,7 @@ import type {
   AssetTab,
   Clip,
   EasingPresetId,
+  CanvasAssetRef,
   MediaAssetRef,
   ProjectDocument,
   Track,
@@ -278,6 +280,10 @@ export type EditorState = {
   patchMediaAsset: (assetId: string, patch: Partial<MediaAssetRef>) => void;
   /** Remove media from the bin and any timeline clips that reference it. */
   removeMediaAsset: (assetId: string) => boolean;
+  upsertCanvasAsset: (asset: CanvasAssetRef) => void;
+  patchCanvasAsset: (assetId: string, patch: Partial<CanvasAssetRef>) => void;
+  /** Remove a canvas library asset and timeline clips that reference it. */
+  removeCanvasAsset: (assetId: string) => boolean;
 
   selectClip: (clipId: string, trackId?: string) => void;
   /**
@@ -424,8 +430,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setProject: (project) => {
     const aligned = alignProjectSizeToAspect(project);
+    const withCanvas = ensureProjectCanvasLibrary({
+      ...project,
+      ...aligned,
+      canvasIndex: project.canvasIndex ?? [],
+    });
     set({
-      project: touch({ ...project, ...aligned }),
+      project: touch(withCanvas),
       history: clearHistory(),
       selectedClipId: null,
       selectedClipIds: [],
@@ -513,6 +524,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ),
     }));
     commitTracks(tracks, "Update clip");
+    const updated = tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
+    if (updated?.kind === "canvas" && updated.canvas) {
+      const synced = ensureProjectCanvasLibrary(get().project);
+      if (synced !== get().project) {
+        set({ project: touch(synced) });
+      }
+    }
   },
 
   patchClipLive: (clipId, patch) => {
@@ -874,6 +892,84 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         remainingIds.has(state.removeBgEyedropperClipId)
           ? state.removeBgEyedropperClipId
           : null,
+    });
+    return true;
+  },
+
+  upsertCanvasAsset: (asset) => {
+    const { project } = get();
+    const canvasIndex = project.canvasIndex ?? [];
+    const idx = canvasIndex.findIndex((a) => a.id === asset.id);
+    const next =
+      idx >= 0
+        ? canvasIndex.map((a, i) =>
+            i === idx
+              ? {
+                  ...a,
+                  ...asset,
+                  favorite: asset.favorite ?? a.favorite,
+                }
+              : a,
+          )
+        : [...canvasIndex, asset];
+    set({ project: touch({ ...project, canvasIndex: next }) });
+  },
+
+  patchCanvasAsset: (assetId, patch) => {
+    const { project } = get();
+    const canvasIndex = (project.canvasIndex ?? []).map((a) =>
+      a.id === assetId ? { ...a, ...patch } : a,
+    );
+    set({ project: touch({ ...project, canvasIndex }) });
+  },
+
+  removeCanvasAsset: (assetId) => {
+    const state = get();
+    const { project, mainTrackMagnetEnabled } = state;
+    if (!(project.canvasIndex ?? []).some((a) => a.id === assetId)) return false;
+
+    const clipIds: string[] = [];
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        if (clip.canvasAssetId === assetId) clipIds.push(clip.id);
+      }
+    }
+
+    let tracks = project.tracks;
+    if (clipIds.length > 0) {
+      tracks =
+        rippleDeleteMany({
+          tracks,
+          clipIds,
+          mainTrackMagnetEnabled,
+        }) ?? tracks;
+    }
+
+    const canvasIndex = (project.canvasIndex ?? []).filter(
+      (a) => a.id !== assetId,
+    );
+    const remainingIds = new Set(
+      tracks.flatMap((t) => t.clips.map((c) => c.id)),
+    );
+    const selectedClipIds = state.selectedClipIds.filter((id) =>
+      remainingIds.has(id),
+    );
+    const selectedClipId =
+      state.selectedClipId && remainingIds.has(state.selectedClipId)
+        ? state.selectedClipId
+        : (selectedClipIds[selectedClipIds.length - 1] ?? null);
+    const playheadMs = clampPlayheadMs(project.playheadMs, tracks);
+
+    set({
+      project: touch({ ...project, canvasIndex, tracks, playheadMs }),
+      selectedMediaId:
+        state.selectedMediaId === assetId ? null : state.selectedMediaId,
+      selectedClipId,
+      selectedClipIds,
+      selectedTrackId: selectedClipId
+        ? (tracks.find((t) => t.clips.some((c) => c.id === selectedClipId))
+            ?.id ?? null)
+        : null,
     });
     return true;
   },
@@ -1305,7 +1401,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     const playheadMs = clampPlayheadMs(project.playheadMs, nextTracks);
     set({
-      project: touch({ ...project, tracks: nextTracks, playheadMs }),
+      project: touch(
+        ensureProjectCanvasLibrary({
+          ...project,
+          tracks: nextTracks,
+          playheadMs,
+        }),
+      ),
       history: nextHistory,
       ...(selection
         ? {
@@ -1331,7 +1433,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     const playheadMs = clampPlayheadMs(project.playheadMs, nextTracks);
     set({
-      project: touch({ ...project, tracks: nextTracks, playheadMs }),
+      project: touch(
+        ensureProjectCanvasLibrary({
+          ...project,
+          tracks: nextTracks,
+          playheadMs,
+        }),
+      ),
       history: nextHistory,
     });
   },

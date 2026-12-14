@@ -55,8 +55,9 @@ function frameDurationSec(frame: VideoFrame): number {
  * playthrough as H.264 MP4 with MediaBunny CanvasSource.
  * Transparent pixels are composited on black.
  */
-export async function gifBufferToMp4(
+async function encodeGifBufferToMp4(
   buffer: ArrayBuffer,
+  hardwareAcceleration: "prefer-hardware" | "prefer-software",
   onProgress?: (progress: number) => void,
 ): Promise<GifToMp4Result> {
   if (typeof ImageDecoder === "undefined") {
@@ -92,7 +93,7 @@ export async function gifBufferToMp4(
     const videoSource = new CanvasSource(canvas, {
       codec: "avc",
       quality: new Quality("medium"),
-      hardwareAcceleration: "no-preference",
+      hardwareAcceleration,
     });
     // Approximate fps from first frame for container metadata; per-frame
     // durations are still passed to add().
@@ -162,6 +163,18 @@ export async function gifBufferToMp4(
     } catch {
       /* ignore */
     }
+  }
+}
+
+export async function gifBufferToMp4(
+  buffer: ArrayBuffer,
+  onProgress?: (progress: number) => void,
+): Promise<GifToMp4Result> {
+  try {
+    return await encodeGifBufferToMp4(buffer, "prefer-hardware", onProgress);
+  } catch (hwErr) {
+    console.warn("GIF hardware encode failed; retrying software", hwErr);
+    return encodeGifBufferToMp4(buffer, "prefer-software", onProgress);
   }
 }
 

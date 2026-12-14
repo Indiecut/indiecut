@@ -497,6 +497,19 @@ export type CanvasClipParams = {
   runtimeError?: string | null;
 };
 
+/** Reusable procedural canvas overlay stored in the media bin. */
+export type CanvasAssetRef = {
+  id: string;
+  name: string;
+  category?: string;
+  durationMs: number;
+  blendMode?: BlendMode;
+  canvas: CanvasClipParams;
+  favorite?: boolean;
+  /** Same notes contract as media bin items. */
+  notes?: string;
+};
+
 /** Audio-lane mix — volume / fades / pitch. */
 export type AudioMixParams = {
   /** Gain in dB; default 0 */
@@ -609,6 +622,11 @@ export type MediaAssetRef = {
   importError?: string;
   /** User-starred asset; shown under the Favorites media filter. */
   favorite?: boolean;
+  /**
+   * Freeform notes attached to this media (usage guide, edit instructions,
+   * personal reminders). Agents read these when the user says to use or follow the media.
+   */
+  notes?: string;
 };
 
 /**
@@ -636,6 +654,8 @@ export type Clip = {
   id: string;
   kind: ClipKind;
   mediaId?: string;
+  /** Library canvas asset this clip was placed from. */
+  canvasAssetId?: string;
   /** Bundled kinetic sticker id (e.g. k001) — not in mediaIndex. */
   stickerId?: string;
   /** Per-clip sticker look (palette / die-cut / stroke). */
@@ -715,6 +735,8 @@ export type ProjectDocument = {
   playheadMs: number;
   tracks: Track[];
   mediaIndex: MediaAssetRef[];
+  /** AI / project canvas overlays reusable from the Media bin. */
+  canvasIndex: CanvasAssetRef[];
   updatedAt: string;
 };
 

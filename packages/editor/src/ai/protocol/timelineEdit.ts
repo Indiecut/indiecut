@@ -24,10 +24,7 @@ import {
 } from "../../media/addTextToTimeline";
 import { placeCanvasOnTracks } from "../../media/addCanvasToTimeline";
 import { placeMediaOnTracks } from "../../media/placeMediaOnTracks";
-import {
-  canvasPresetToClipParams,
-  findCanvasPreset,
-} from "../../canvas/canvasPresets";
+import { canvasAssetFromParams, findCanvasAsset } from "../../canvas/canvasLibrary";
 import { defaultCanvasParams } from "../../canvas/compileCanvasCode";
 import { validateCanvasCode } from "../../canvas/canvasRasterClient";
 import type { CanvasClipParams, Clip, TextProps, Track } from "../../project/types";
@@ -644,6 +641,21 @@ async function executeInsertSticker(
     };
   }
 
+  const isShapeId =
+    stickerId === SHAPE_STICKER_ID ||
+    stickerId.startsWith(`${SHAPE_STICKER_ID}:`);
+  if (!isShapeId) {
+    return {
+      ok: false,
+      summary:
+        "Bundled kinetic stickers are editor-only. Generate a sticker with skill_run image.generate (asSticker:true) or a pack with image.generateStickerPack.",
+      data: {
+        error: "kinetic_stickers_not_available_to_agents",
+        stickerId,
+      },
+    };
+  }
+
   const manifest = await loadStickerManifest();
   const entry = findSticker(manifest, stickerId);
   if (!entry) {
@@ -932,22 +944,37 @@ async function executeInsertCanvas(
   options: TimelineEditOptions = DEFAULT_EDIT_OPTIONS,
 ): Promise<ToolResult> {
   const store = getEditorStore();
-  const presetId =
-    typeof input.presetId === "string" ? input.presetId.trim() : "";
+  const canvasAssetId =
+    typeof input.canvasAssetId === "string" ? input.canvasAssetId.trim() : "";
   let canvas: CanvasClipParams | null = null;
   let blendMode: Clip["blendMode"] = "normal";
+  let libraryId: string | undefined;
 
-  if (presetId) {
-    const preset = findCanvasPreset(presetId);
-    if (!preset) {
+  if (typeof input.presetId === "string" && input.presetId.trim()) {
+    return {
+      ok: false,
+      summary:
+        "Canvas presets are not available. Use skill_run canvas.generate, or insertCanvas with code / canvasAssetId.",
+      data: { error: "canvas_presets_not_available", presetId: input.presetId },
+    };
+  }
+
+  if (canvasAssetId) {
+    const asset = findCanvasAsset(store.project, canvasAssetId);
+    if (!asset) {
       return {
         ok: false,
-        summary: `Unknown canvas preset: ${presetId}`,
-        data: { error: "unknown_preset", presetId },
+        summary: `Unknown canvas asset: ${canvasAssetId}`,
+        data: { error: "unknown_canvas_asset", canvasAssetId },
       };
     }
-    canvas = canvasPresetToClipParams(preset);
-    blendMode = preset.blendMode ?? "normal";
+    canvas = {
+      ...asset.canvas,
+      params: { ...asset.canvas.params },
+      runtimeError: null,
+    };
+    blendMode = asset.blendMode ?? "normal";
+    libraryId = asset.id;
   } else if (typeof input.code === "string" && input.code.trim()) {
     const params = defaultCanvasParams(
       input.params && typeof input.params === "object"
@@ -976,9 +1003,28 @@ async function executeInsertCanvas(
   } else {
     return {
       ok: false,
-      summary: "insertCanvas requires presetId or code",
+      summary: "insertCanvas requires code or canvasAssetId",
       data: { error: "missing_canvas_source" },
     };
+  }
+
+  if (!canvas) {
+    return {
+      ok: false,
+      summary: "insertCanvas requires code or canvasAssetId",
+      data: { error: "missing_canvas_source" },
+    };
+  }
+
+  if (!libraryId) {
+    const asset = canvasAssetFromParams({
+      canvas,
+      durationMs:
+        typeof input.durationMs === "number" ? input.durationMs : undefined,
+      blendMode,
+    });
+    store.upsertCanvasAsset(asset);
+    libraryId = asset.id;
   }
 
   const exactStart =
@@ -987,6 +1033,7 @@ async function executeInsertCanvas(
     tracks: batch.tracks,
     canvas,
     blendMode,
+    canvasAssetId: libraryId,
     targetTrackId:
       typeof input.trackId === "string" ? input.trackId : undefined,
     startMs: exactStart ? (input.startMs as number) : undefined,
@@ -1011,7 +1058,7 @@ async function executeInsertCanvas(
     {
       clipId: placed.clip.id,
       trackId: placed.trackId,
-      presetId: canvas.presetId,
+      canvasAssetId: libraryId,
     },
   );
 }

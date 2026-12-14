@@ -20,6 +20,7 @@ import type {
   Track,
   TransitionParams,
 } from "../../project/types";
+import { writeMediaNotes } from "../../media/mediaNotes";
 import { getEditorStore } from "../../store/editorStore";
 import { getCapability } from "../catalog/register";
 import {
@@ -1201,6 +1202,62 @@ function applyTrackFlagsOp(
   };
 }
 
+function applyMediaNotesOp(
+  batch: MutationBatch,
+  op: Record<string, unknown>,
+): ToolResult {
+  const path = typeof op.path === "string" ? op.path : "notes";
+  if (path !== "notes") {
+    return {
+      ok: false,
+      summary: `Unknown media path: ${path}. Use path notes.`,
+      data: { error: "unknown_path", path, hint: "media.notes" },
+    };
+  }
+  const id =
+    (typeof op.mediaId === "string" ? op.mediaId.trim() : "") ||
+    getEditorStore().selectedMediaId ||
+    "";
+  if (!id) {
+    return {
+      ok: false,
+      summary: "mediaId is required for target=media",
+      data: { error: "missing_mediaId" },
+    };
+  }
+  const value = op.op === "unset" ? "" : op.value;
+  const written = writeMediaNotes(id, value);
+  if (!written.ok) {
+    return {
+      ok: false,
+      summary:
+        written.error === "unknown_media"
+          ? `Unknown media: ${id}`
+          : "Could not write media notes",
+      data: { error: written.error, mediaId: id },
+    };
+  }
+  markBatchDirty(
+    batch,
+    written.item.hasNotes
+      ? `Set notes on ${written.item.name}`
+      : `Cleared notes on ${written.item.name}`,
+  );
+  return {
+    ok: true,
+    summary: written.item.hasNotes
+      ? `Set notes on ${written.item.name}`
+      : `Cleared notes on ${written.item.name}`,
+    data: {
+      ok: true,
+      mediaId: written.item.id,
+      notes: written.item.notes,
+      hasNotes: written.item.hasNotes,
+    },
+    mutated: true,
+  };
+}
+
 function applySetOp(
   batch: MutationBatch,
   op: Record<string, unknown>,
@@ -1209,6 +1266,7 @@ function applySetOp(
   if (target === "project") return applyProjectOp(batch, op);
   if (target === "session") return applySessionOp(batch, op);
   if (target === "track") return applyTrackFlagsOp(batch, op);
+  if (target === "media") return applyMediaNotesOp(batch, op);
 
   if (target !== "clip") {
     return {

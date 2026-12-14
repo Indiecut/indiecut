@@ -68,7 +68,8 @@ Fredoka, Permanent Marker, Comic Neue, Rubik Mono One, Press Start 2P,
 system-ui, Georgia, Menlo, Helvetica Neue.
 
 Invent bold / neon / hollow / highlight looks by combining color, gradient,
-stroke, highlight, and weight — no preset catalog required.
+stroke, highlight, and weight. Bundled 500 text templates / default text styles
+are editor UI only — do not list, guess, or apply template ids; author the look.
 `,
 );
 

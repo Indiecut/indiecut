@@ -53,12 +53,45 @@ describe("dispatchMcpTool", () => {
     assert.ok(names.includes("capture_storyboard"));
   });
 
+  it("does not expose the bundled sticker catalog", () => {
+    const inspect = getMcpToolDefinitions().find((d) => d.name === "inspect");
+    assert.ok(inspect);
+    const kind = (inspect.inputSchema.properties as { kind?: { enum?: string[] } })
+      .kind;
+    assert.ok(kind?.enum);
+    assert.ok(!kind!.enum!.includes("stickers"));
+    assert.doesNotMatch(inspect.description, /stickers/i);
+  });
+
+  it("rejects inspect kind=stickers", async () => {
+    const result = await dispatchMcpTool("inspect", { kind: "stickers" });
+    assert.equal(result.isError, true);
+    const text = result.content[0];
+    assert.equal(text?.type, "text");
+    if (text?.type === "text") {
+      const payload = JSON.parse(text.text) as {
+        data?: { error?: string; allowed?: string[] };
+      };
+      assert.equal(payload.data?.error, "unknown_kind");
+      assert.ok(!payload.data?.allowed?.includes("stickers"));
+    }
+  });
+
   it("exposes asSticker on skill_run for AI cutouts", () => {
     const skillRun = getMcpToolDefinitions().find((d) => d.name === "skill_run");
     assert.ok(skillRun);
     const props = skillRun.inputSchema.properties as Record<string, unknown>;
     assert.ok(props.asSticker);
     assert.match(skillRun.description, /asSticker/);
+  });
+
+  it("exposes sticker pack fields on skill_run", () => {
+    const skillRun = getMcpToolDefinitions().find((d) => d.name === "skill_run");
+    assert.ok(skillRun);
+    const props = skillRun.inputSchema.properties as Record<string, unknown>;
+    assert.ok(props.items);
+    assert.ok(props.mode);
+    assert.match(skillRun.description, /generateStickerPack/);
   });
 
   it("patches via document_patch with one undo entry", async () => {

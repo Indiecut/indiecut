@@ -9,6 +9,7 @@ import {
 import {
   executeImageEditFrame,
   executeImageGenerate,
+  executeImageGenerateStickerPack,
 } from "../tools/imageTools";
 import {
   executeCanvasGenerate,
@@ -16,7 +17,8 @@ import {
 } from "../tools/canvasTools";
 import { executeSfxGenerate } from "../tools/sfxTools";
 import { executeVoiceGenerate } from "../tools/voiceTools";
-import type { MutationBatch } from "../tools/mutationBatch";
+import { readMediaNotes, writeMediaNotes } from "../../media/mediaNotes";
+import { markBatchDirty, type MutationBatch } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
 
 export async function executeSkillRun(
@@ -43,6 +45,31 @@ export async function executeSkillRun(
     if (result.ok && result.data && typeof result.data === "object") {
       const mediaId = (result.data as { mediaId?: string }).mediaId;
       if (mediaId) batch.importedMediaIds.push(mediaId);
+    }
+    return result;
+  }
+
+  if (skill === "image.generateStickerPack") {
+    if (!hasGeminiKey()) {
+      return {
+        ok: false,
+        summary:
+          "Gemini is not configured — add a Gemini API key in Settings → AI",
+        data: { error: "gemini_not_configured" },
+      };
+    }
+    const result = await executeImageGenerateStickerPack(
+      skillInput,
+      batch,
+      signal,
+    );
+    if (result.ok && result.data && typeof result.data === "object") {
+      const mediaIds = (result.data as { mediaIds?: unknown }).mediaIds;
+      if (Array.isArray(mediaIds)) {
+        for (const id of mediaIds) {
+          if (typeof id === "string" && id) batch.importedMediaIds.push(id);
+        }
+      }
     }
     return result;
   }
@@ -120,6 +147,62 @@ export async function executeSkillRun(
       };
     }
     return executeCanvasRemix(skillInput, batch, signal);
+  }
+
+  if (skill === "media.notes.read") {
+    const mediaId =
+      typeof skillInput.mediaId === "string" ? skillInput.mediaId : undefined;
+    const result = readMediaNotes(mediaId);
+    if (!result.ok) {
+      return {
+        ok: false,
+        summary:
+          result.error === "unknown_media"
+            ? `Unknown media: ${result.mediaId}`
+            : "Could not read media notes",
+        data: result,
+      };
+    }
+    return {
+      ok: true,
+      summary:
+        result.items.length === 1
+          ? `Notes for ${result.items[0]!.name}`
+          : `${result.items.length} media item(s) with notes`,
+      data: { items: result.items },
+    };
+  }
+
+  if (skill === "media.notes.write") {
+    const mediaId =
+      typeof skillInput.mediaId === "string" ? skillInput.mediaId.trim() : "";
+    const written = writeMediaNotes(mediaId, skillInput.notes);
+    if (!written.ok) {
+      return {
+        ok: false,
+        summary:
+          written.error === "missing_mediaId"
+            ? "mediaId is required"
+            : written.error === "unknown_media"
+              ? `Unknown media: ${written.mediaId}`
+              : "Could not write media notes",
+        data: written,
+      };
+    }
+    markBatchDirty(
+      batch,
+      written.item.hasNotes
+        ? `Set notes on ${written.item.name}`
+        : `Cleared notes on ${written.item.name}`,
+    );
+    return {
+      ok: true,
+      summary: written.item.hasNotes
+        ? `Set notes on ${written.item.name}`
+        : `Cleared notes on ${written.item.name}`,
+      data: written.item,
+      mutated: true,
+    };
   }
 
   if (skill === "captions.auto") {

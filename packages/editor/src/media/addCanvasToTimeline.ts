@@ -6,12 +6,9 @@ import {
 } from "../engine/timelineOps";
 import type { CanvasClipParams, Clip, Track } from "../project/types";
 import { getEditorStore } from "../store/editorStore";
-import {
-  canvasPresetToClipParams,
-  findCanvasPreset,
-  type CanvasPreset,
-} from "../canvas/canvasPresets";
+import { canvasAssetFromParams, findCanvasAsset } from "../canvas/canvasLibrary";
 import { defaultCanvasParams } from "../canvas/compileCanvasCode";
+import type { CanvasAssetRef } from "../project/types";
 
 export const CANVAS_DRAG_MIME = "application/x-indiecut-canvas";
 export const DEFAULT_CANVAS_DURATION_MS = 4000;
@@ -29,6 +26,7 @@ export type PlaceCanvasOnTracksOpts = {
   exactStart?: boolean;
   blendMode?: Clip["blendMode"];
   transform?: Clip["transform"];
+  canvasAssetId?: string;
   playheadMs: number;
   magnetEnabled: boolean;
   pxPerSec: number;
@@ -91,6 +89,7 @@ export function placeCanvasOnTracks(
     outMs: durationMs,
     transform: opts.transform ?? defaultAnimatableTransform(),
     blendMode: opts.blendMode ?? "normal",
+    canvasAssetId: opts.canvasAssetId,
     canvas: {
       ...opts.canvas,
       params: defaultCanvasParams(opts.canvas.params),
@@ -103,32 +102,66 @@ export function placeCanvasOnTracks(
   return { tracks: next, clip, trackId: track.id };
 }
 
-export function addCanvasPresetToTimeline(
-  presetOrId: CanvasPreset | string,
-  targetTrackId?: string,
-): Clip | null {
-  const preset =
-    typeof presetOrId === "string"
-      ? findCanvasPreset(presetOrId)
-      : presetOrId;
-  if (!preset) return null;
+export function registerCanvasAsset(
+  asset: CanvasAssetRef,
+): CanvasAssetRef {
+  getEditorStore().upsertCanvasAsset(asset);
+  return asset;
+}
 
+export function addCanvasAssetToTimeline(
+  assetId: string,
+  targetTrackId?: string,
+  opts?: { startMs?: number; exactStart?: boolean },
+): Clip | null {
   const store = getEditorStore();
+  const asset = findCanvasAsset(store.project, assetId);
+  if (!asset) return null;
   const placed = placeCanvasOnTracks({
     tracks: store.project.tracks,
-    canvas: canvasPresetToClipParams(preset),
+    canvas: {
+      ...asset.canvas,
+      params: { ...asset.canvas.params },
+      runtimeError: null,
+    },
+    canvasAssetId: asset.id,
     targetTrackId,
-    durationMs: preset.defaultDurationMs,
-    blendMode: preset.blendMode ?? "normal",
+    startMs: opts?.startMs,
+    durationMs: asset.durationMs,
+    exactStart: opts?.exactStart,
+    blendMode: asset.blendMode ?? "normal",
     playheadMs: store.project.playheadMs,
-    magnetEnabled: store.magnetEnabled,
+    magnetEnabled: store.magnetEnabled && !opts?.exactStart,
     pxPerSec: store.timelinePxPerSec,
   });
   if (!placed) return null;
-
-  store.commitTracks(placed.tracks, `Add canvas ${preset.name}`, {
+  store.commitTracks(placed.tracks, `Add canvas ${asset.name}`, {
     clipId: placed.clip.id,
     trackId: placed.trackId,
   });
   return placed.clip;
+}
+
+export function addCanvasParamsToTimeline(opts: {
+  canvas: CanvasClipParams;
+  durationMs?: number;
+  blendMode?: Clip["blendMode"];
+  targetTrackId?: string;
+  label?: string;
+  canvasAssetId?: string;
+}): Clip | null {
+  const store = getEditorStore();
+  const asset =
+    (opts.canvasAssetId
+      ? findCanvasAsset(store.project, opts.canvasAssetId)
+      : undefined) ??
+    registerCanvasAsset(
+      canvasAssetFromParams({
+        canvas: opts.canvas,
+        durationMs: opts.durationMs,
+        blendMode: opts.blendMode,
+        id: opts.canvasAssetId,
+      }),
+    );
+  return addCanvasAssetToTimeline(asset.id, opts.targetTrackId);
 }

@@ -102,7 +102,7 @@ registerCapability({
   domain: "timeline",
   title: "Insert sticker",
   summary:
-    "Insert a sticker from the catalog. Use stickerId shape or shape:<preset> (circle|star|hexagon|heart|arrow|…) for vector shapes; optional stickerStyle { shapePreset, points, fill, stroke, strokeWidth }.",
+    "Insert a vector shape sticker only. stickerId shape or shape:<preset> (circle|star|hexagon|heart|arrow|…). Drawn stickers use skill_run image.generate asSticker or image.generateStickerPack.",
   verbs: ["timeline"],
   targets: ["timeline"],
   risk: "safe",
@@ -114,6 +114,11 @@ registerCapability({
     trackId: z.string().optional(),
     stickerStyle: z.record(z.string(), z.unknown()).optional(),
   }),
+  constraints: [
+    "Kinetic / bundled 500 sticker catalog is editor UI only — agents cannot list or insert those ids",
+    "Drawn stickers, icons, and cutouts → skill_run image.generate with asSticker:true, or image.generateStickerPack for packs",
+    "Optional stickerStyle { shapePreset, points, fill, stroke, strokeWidth } on shape stickers",
+  ],
 });
 
 registerCapability({
@@ -154,13 +159,13 @@ registerCapability({
   domain: "timeline",
   title: "Insert canvas overlay",
   summary:
-    "Place a procedural canvas overlay from presetId (tactical_hud, kinetic_lower_third, spectrum_halo, vhs_camcorder) or raw code",
+    "Place a procedural canvas overlay from canvasAssetId (media bin) or raw code. Prefer skill_run canvas.generate for new looks.",
   verbs: ["timeline"],
   targets: ["timeline"],
   risk: "safe",
   schema: z.object({
     action: z.literal("insertCanvas"),
-    presetId: z.string().optional(),
+    canvasAssetId: z.string().optional(),
     code: z.string().optional(),
     name: z.string().optional(),
     category: z.string().optional(),
@@ -171,7 +176,8 @@ registerCapability({
     snap: z.boolean().optional(),
   }),
   constraints: [
-    "Prefer presetId for known looks; use skill_run canvas.generate for freeform AI synthesis",
+    "Invent overlays with skill_run canvas.generate; do not use canvas presets",
+    "Reuse a bin overlay with canvasAssetId from inspect kind=media (kind=canvas)",
     "code must be a function body for (ctx,w,h,t,dur,p,utils) — validated before place",
   ],
 });

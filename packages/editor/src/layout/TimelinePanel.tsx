@@ -69,6 +69,10 @@ import {
 } from "../media/addStickerToTimeline";
 import { addMediaToTimeline, MEDIA_DRAG_MIME } from "../media/addToTimeline";
 import {
+  addCanvasAssetToTimeline,
+  CANVAS_DRAG_MIME,
+} from "../media/addCanvasToTimeline";
+import {
   addSoundEffectToTimeline,
   SOUND_EFFECT_DRAG_MIME,
 } from "../media/addSoundEffectToTimeline";
@@ -1595,6 +1599,7 @@ export function TimelinePanel() {
               types.includes(TEXT_DRAG_MIME) ||
               types.includes(TEXT_TEMPLATE_DRAG_MIME) ||
               types.includes(STICKER_DRAG_MIME) ||
+              types.includes(CANVAS_DRAG_MIME) ||
               types.includes(EFFECT_DRAG_MIME) ||
               types.includes(FILTER_DRAG_MIME) ||
               types.includes(TRANSITION_DRAG_MIME)
@@ -1632,6 +1637,11 @@ export function TimelinePanel() {
             const stickerId = e.dataTransfer.getData(STICKER_DRAG_MIME);
             if (stickerId) {
               void addStickerToTimeline(stickerId, trackId);
+              return;
+            }
+            const canvasAssetId = e.dataTransfer.getData(CANVAS_DRAG_MIME);
+            if (canvasAssetId) {
+              addCanvasAssetToTimeline(canvasAssetId, trackId);
               return;
             }
             const effectId = e.dataTransfer.getData(EFFECT_DRAG_MIME);

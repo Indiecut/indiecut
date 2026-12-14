@@ -12,11 +12,13 @@ const BASE_SYSTEM_PROMPT = [
   "If the user asks to add animation/style/effect/color to existing text, patch that clip (e.g. animation) — do NOT insert a new text clip or treat descriptive words as new content.",
   "Use document_patch for properties, keyframes, and project/session settings.",
   "Use timeline_edit for structural ops (move, trim, split, delete, insert).",
-  "Use skill_run for generate/TTS/SFX/auto-captions/canvas overlays when those skills are listed as available.",
+  "Use skill_run for generate/TTS/SFX/auto-captions/canvas overlays when those skills are listed as available. media.notes.read / media.notes.write are always available.",
+  "Media-bin items can have notes (usage guide, edit brief, personal reminder). When the user says use this media, follow the notes, or edit according to the notes: read notes first (inspect kind=media, inspect clip.mediaNotes, or skill_run media.notes.read) and follow them.",
   "Use inspect only when curated context is insufficient; use stage_capture sparingly for a fresh vision plate (omit maxWidth/quality — host sends a cheap ≤640px JPEG).",
   "Destructive / review ops: call the tool; the host may require Confirm / Run plan before applying.",
   "After edits, briefly summarize what changed and mention the Action Card Restore control.",
-  "Text clips support rich runs (text.runs): per-span font, color, gradient, stroke, highlight — invent styles; no template catalog.",
+  "Text clips support rich runs (text.runs): per-span font, color, gradient, stroke, highlight — invent styles. Bundled 500 text templates and default text styles are editor UI only; never list or apply them.",
+  "Bundled 500 kinetic stickers are editor UI only — never inspect or insert that catalog. Stickers come from skill_run image.generate asSticker or image.generateStickerPack. timeline.insertSticker is vector shapes only.",
   "For readability on text: prefer off-white or high-contrast colors, soft shadow, stroke if needed.",
   "Before tool calls, write one short plain sentence (under ~12 words) describing what you are doing — no step numbers.",
 ].join(" ");
@@ -29,25 +31,27 @@ const ASK_SYSTEM_PROMPT = [
   "Do not invent fake tool calls or pretend an Action Card / Undo exists for this turn.",
   "If the user wants you to apply changes, tell them to switch the chat mode to Agent.",
   "Prefer listed target/selected clips when the user says “this” or “the title”.",
+  "Media notes may appear in curated context — treat them as the user's guide when discussing that media.",
   "Times are milliseconds absolute on the sequence unless said otherwise.",
   "Be concise and practical.",
 ].join(" ");
 
 const IMAGE_AVAILABLE = [
-  "Image skill (Gemini) is available via skill_run with skill image.generate / image.editFrame.",
+  "Image skill (Gemini) is available via skill_run with skill image.generate / image.generateStickerPack / image.editFrame.",
   "For cards, overlays, graphics, and stills use those skills — do not invent HTML/SVG widget flows.",
-  "When the user asks for a sticker, cutout, die-cut, transparent background, no-background graphic, OR a complex overlay infographic (calendar, pie/bar chart, diagram, flowchart, roadmap, stats card): skill image.generate with asSticker:true (host adds green-screen + remove-bg; not real PNG alpha). Do not invent HTML/SVG widgets. Bundled kinetic/shape stickers use timeline.insertSticker.",
+  "When the user asks for a sticker, cutout, die-cut, transparent background, no-background graphic, OR a complex overlay infographic (calendar, pie/bar chart, diagram, flowchart, roadmap, stats card): skill image.generate with asSticker:true (host bakes a transparent PNG into media — do not patch removeBg). Do not invent HTML/SVG widgets. Do not browse a bundled sticker catalog.",
+  "For many SMALL supporting icons/props OR 2–3 variants of the same subject (expressions/poses): skill image.generateStickerPack with items[] (mode icons|variants) — host splits and bakes transparent PNGs. Hero/focused single cutouts and infographics stay image.generate + asSticker.",
 ].join(" ");
 
 const IMAGE_UNAVAILABLE =
-  "Image generation (Gemini) is not configured — if the user asks for generate/edit stills, tell them to add a Gemini API key in Settings → AI.";
+  "Image generation (Gemini) is not configured — if the user asks for generate/edit stills or stickers, tell them to add a Gemini API key in Settings → AI. Do not fall back to a bundled sticker catalog.";
 
 const CANVAS_AVAILABLE = [
   "Canvas overlay skill (Claude) is available via skill_run with skill canvas.generate / canvas.remix.",
   "Use for procedural animated overlays: HUD, reticle, lower-third motion, glitch/VHS, spectrum rings, kinetic type — deterministic Canvas2D programs on a canvas track. utils.getImage(mediaId) draws project media (set params.mediaId/mediaIds; null-check).",
-  "Prefer canvas.generate over image.generate when the user wants a live animated overlay (not a still graphic).",
+  "Prefer canvas.generate over image.generate when the user wants a live animated overlay (not a still graphic). Invent every canvas overlay; do not look up or apply canvas presets.",
+  "Generated overlays are saved in the media bin (inspect kind=media, kind=canvas). Reuse an existing overlay with timeline_edit insertCanvas canvasAssetId.",
   "Surgical edits: inspect(kind=clip|selection) returns canvas.code. For small tweaks use document_patch canvas.params.*; for removing/changing drawing logic prefer skill_run canvas.remix (do NOT resend huge canvas.code via document_patch — it truncates).",
-  "Known looks: timeline_edit insertCanvas with presetId.",
 ].join(" ");
 
 const CANVAS_UNAVAILABLE =

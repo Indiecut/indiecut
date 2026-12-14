@@ -11,7 +11,8 @@ import { StickerBasicPanel } from "../inspector/StickerBasicPanel";
 import { TextBasicPanel } from "../inspector/TextBasicPanel";
 import { VideoBasicPanel } from "../inspector/VideoBasicPanel";
 import { formatTimecode, timelineDurationMs } from "../engine/time";
-import type { Clip, MediaAssetRef, Track } from "../project/types";
+import { normalizeMediaNotes } from "../media/mediaNotes";
+import type { CanvasAssetRef, Clip, MediaAssetRef, Track } from "../project/types";
 import { findClip, useEditorStore } from "../store/editorStore";
 import { findSticker, loadStickerManifest } from "../stickers/manifest";
 import "./InspectorPanel.css";
@@ -236,6 +237,15 @@ export function InspectorPanel() {
     return <MediaAssetInspector media={selectedMedia} />;
   }
 
+  const selectedCanvas = selectedMediaId
+    ? ((project.canvasIndex ?? []).find((c) => c.id === selectedMediaId) ??
+      null)
+    : null;
+
+  if (selectedCanvas) {
+    return <CanvasAssetInspector asset={selectedCanvas} />;
+  }
+
   const durationMs = timelineDurationMs(project.tracks);
   const resolutionLabel =
     RESOLUTION_LABELS[project.resolutionMode] ?? project.resolutionMode;
@@ -272,6 +282,49 @@ export function InspectorPanel() {
         </dl>
         <p className="inspector-panel__hint">
           Select a clip on the timeline or a media item to inspect.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function CanvasAssetInspector({ asset }: { asset: CanvasAssetRef }) {
+  return (
+    <div className="inspector-panel">
+      <div className="inspector-panel__header">
+        <h2 className="inspector-panel__title">{asset.name}</h2>
+      </div>
+      <div className="inspector-panel__body">
+        <dl className="inspector-panel__meta">
+          <div className="inspector-panel__row">
+            <dt>Type</dt>
+            <dd>Canvas</dd>
+          </div>
+          <div className="inspector-panel__row">
+            <dt>Duration</dt>
+            <dd>{formatMediaDuration(asset.durationMs)}</dd>
+          </div>
+          {asset.category && (
+            <div className="inspector-panel__row">
+              <dt>Category</dt>
+              <dd>{asset.category}</dd>
+            </div>
+          )}
+          {asset.blendMode && (
+            <div className="inspector-panel__row">
+              <dt>Blend</dt>
+              <dd>{asset.blendMode}</dd>
+            </div>
+          )}
+        </dl>
+        <MediaNotesField
+          notes={asset.notes}
+          onCommit={(notes) =>
+            useEditorStore.getState().patchCanvasAsset(asset.id, { notes })
+          }
+        />
+        <p className="inspector-panel__hint">
+          Double-click the item or drag it onto the timeline to add it.
         </p>
       </div>
     </div>
@@ -332,11 +385,45 @@ function MediaAssetInspector({ media }: { media: MediaAssetRef }) {
             <dd title={media.path}>{media.path}</dd>
           </div>
         </dl>
+        <MediaNotesField
+          notes={media.notes}
+          onCommit={(notes) =>
+            useEditorStore.getState().patchMediaAsset(media.id, { notes })
+          }
+        />
         <p className="inspector-panel__hint">
           Double-click the item or drag it onto the timeline to add it.
         </p>
       </div>
     </div>
+  );
+}
+
+function MediaNotesField({
+  notes,
+  onCommit,
+}: {
+  notes?: string;
+  onCommit: (notes: string | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(notes ?? "");
+
+  useEffect(() => {
+    setDraft(notes ?? "");
+  }, [notes]);
+
+  return (
+    <label className="inspector-notes">
+      <span className="inspector-notes__label">Notes</span>
+      <textarea
+        className="inspector-notes__input"
+        value={draft}
+        rows={6}
+        placeholder="Usage guide, edit instructions, or a reminder for yourself and the AI"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => onCommit(normalizeMediaNotes(draft))}
+      />
+    </label>
   );
 }
 

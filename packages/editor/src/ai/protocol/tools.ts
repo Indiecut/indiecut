@@ -70,7 +70,6 @@ const INSPECT_SCHEMA = {
         "playhead",
         "skim",
         "track",
-        "stickers",
         "transitions",
         "filters",
         "effects",
@@ -113,9 +112,13 @@ const DOCUMENT_PATCH_SCHEMA = {
           },
           target: {
             type: "string",
-            enum: ["clip", "project", "session", "track"],
+            enum: ["clip", "project", "session", "track", "media"],
           },
           clipId: { type: "string" },
+          mediaId: {
+            type: "string",
+            description: "Required for target=media (media or canvas bin id)",
+          },
           trackId: { type: "string" },
           path: { type: "string" },
           animPath: { type: "string" },
@@ -230,7 +233,7 @@ const TIMELINE_EDIT_SCHEMA = {
     stickerId: {
       type: "string",
       description:
-        "Kinetic sticker id, or shape / shape:<preset> for vector shapes",
+        "Vector shape only: shape or shape:<preset> (circle|star|hexagon|…). Drawn stickers use skill_run image.generate asSticker or image.generateStickerPack.",
     },
     stickerStyle: {
       type: "object",
@@ -242,12 +245,17 @@ const TIMELINE_EDIT_SCHEMA = {
     presetId: {
       type: "string",
       description:
-        "insertCanvas: seeded preset id (tactical_hud | kinetic_lower_third | spectrum_halo | vhs_camcorder)",
+        "Canvas presets are not available. Generate overlays with skill_run canvas.generate.",
+    },
+    canvasAssetId: {
+      type: "string",
+      description:
+        "insertCanvas: reuse a generated overlay from the media bin (inspect kind=media, kind=canvas)",
     },
     code: {
       type: "string",
       description:
-        "insertCanvas: Canvas2D function body (ctx,w,h,t,dur,p,utils) when not using presetId",
+        "insertCanvas: Canvas2D function body (ctx,w,h,t,dur,p,utils). Prefer canvas.generate for new looks.",
     },
     name: {
       type: "string",
@@ -311,11 +319,20 @@ const SKILL_RUN_SCHEMA = {
     skill: {
       type: "string",
       description:
-        "Skill id e.g. image.generate, image.editFrame, voice.generate, sfx.generate, captions.auto",
+        "Skill id e.g. image.generate, image.generateStickerPack, image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, media.notes.read, media.notes.write",
     },
     input: { type: "object" },
     prompt: { type: "string" },
     text: { type: "string" },
+    mediaId: {
+      type: "string",
+      description:
+        "media.notes.read / media.notes.write: media or canvas bin id. Omit on read to use the selected media item.",
+    },
+    notes: {
+      type: "string",
+      description: "media.notes.write: note text. Empty string clears notes.",
+    },
     startMs: { type: "number" },
     durationMs: { type: "number" },
     voiceId: {
@@ -326,7 +343,23 @@ const SKILL_RUN_SCHEMA = {
     asSticker: {
       type: "boolean",
       description:
-        "For image.generate: true = cutout sticker / transparent graphic / overlay infographic (green-screen + remove-bg). Bundled kinetic/shape stickers use timeline_edit insertSticker instead.",
+        "For image.generate: true = cutout sticker / transparent graphic / overlay infographic (host bakes transparent PNG). All drawn stickers use this; timeline_edit insertSticker is vector shapes only.",
+    },
+    mode: {
+      type: "string",
+      description:
+        'For image.generateStickerPack: "icons" (2–9 small props) or "variants" (2–3 expressions/poses of one subject).',
+    },
+    items: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "For image.generateStickerPack: short labels for each sticker (2–9 icons, or 2–3 variants).",
+    },
+    style: {
+      type: "string",
+      description:
+        "Optional shared look for image.generateStickerPack icons mode.",
     },
     trackId: { type: "string" },
     source: { type: "string" },
@@ -408,7 +441,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "inspect",
       description:
-        "START HERE: read live editor state (selection, project, skim, track, clip, playhead, stickers, transitions, filters, effects, media). Project includes canvasWidth/Height/safeZone/coordSpace. Clip includes keyframes, audio/adjust/FX, caption cues. Times are milliseconds.",
+        "START HERE: read live editor state (selection, project, skim, track, clip, playhead, transitions, filters, effects, media). Project includes canvasWidth/Height/safeZone/coordSpace. Clip includes keyframes, audio/adjust/FX, caption cues, and mediaNotes when the source media has notes. Times are milliseconds.",
       input_schema: INSPECT_SCHEMA,
       mutates: false,
       handler: (input) => executeInspect(input),
@@ -424,7 +457,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "document_patch",
       description:
-        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, or track. Pass ops:[...] or opsJson (JSON string, for large batches). Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
+        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, track, or media. Media notes: target=media, mediaId, path=notes. Pass ops:[...] or opsJson (JSON string, for large batches). Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
       input_schema: DOCUMENT_PATCH_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeDocumentPatch(input, ctx.batch),
@@ -432,7 +465,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "timeline_edit",
       description:
-        "Structural timeline ops via action=: move, trim, split, delete, duplicateClip, insertText, insertSticker, insertMedia (audio/video/image; loopCount or startMsList for many copies; volumeDb), insertCanvas (presetId|code), addTrack, reorderTrack, deleteTrack. Pass ops:[{action,...}] or opsJson (JSON string, for large batches) (+ collision, snap) to batch several edits in one Undo. Times in ms.",
+        "Structural timeline ops via action=: move, trim, split, delete, duplicateClip, insertText, insertSticker, insertMedia (audio/video/image; loopCount or startMsList for many copies; volumeDb), insertCanvas (canvasAssetId|code; prefer canvas.generate), addTrack, reorderTrack, deleteTrack. Pass ops:[{action,...}] or opsJson (JSON string, for large batches) (+ collision, snap) to batch several edits in one Undo. Times in ms.",
       input_schema: TIMELINE_EDIT_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeTimelineEdit(input, ctx.batch),
@@ -448,7 +481,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "skill_run",
       description:
-        "Run a gated generation skill when configured in IndieCut Settings → AI: image.generate (asSticker:true for cutouts/AI stickers/infographics), image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, canvas.remix. Bundled kinetic/shape stickers stay timeline_edit insertSticker. Check capabilities_list domain/skill first.",
+        "Run a skill: image.generate (asSticker:true → host bakes transparent PNG stickers/infographics), image.generateStickerPack (items[] → split + bake transparent PNGs), image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, canvas.remix when those keys are configured; media.notes.read / media.notes.write are always available. Sticker requests use image.generate asSticker or image.generateStickerPack. Check capabilities_list domain/skill first.",
       input_schema: SKILL_RUN_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeSkillRun(input, ctx.batch, ctx.signal),

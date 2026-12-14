@@ -107,6 +107,7 @@ export function createEmptyProject(
       emptyAudioTrack(),
     ],
     mediaIndex: [],
+    canvasIndex: [],
     updatedAt: nowIso(),
   };
 
@@ -118,6 +119,7 @@ export function createEmptyProject(
     version: 4,
     tracks: partial.tracks ?? base.tracks,
     mediaIndex: partial.mediaIndex ?? base.mediaIndex,
+    canvasIndex: partial.canvasIndex ?? base.canvasIndex,
   };
 }
 

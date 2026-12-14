@@ -11,6 +11,31 @@ import { executeTimelineEdit } from "./timelineEdit";
 import { inspectConfirmGate } from "../tools/confirmGate";
 import "../catalog/domains";
 
+class FakeCanvasContext {
+  globalAlpha = 1;
+  fillStyle = "";
+  save() {}
+  restore() {}
+  fillRect() {}
+}
+
+class FakeOffscreenCanvas {
+  width: number;
+  height: number;
+  constructor(width: number, height: number) {
+    this.width = width;
+    this.height = height;
+  }
+  getContext() {
+    return new FakeCanvasContext();
+  }
+}
+
+if (typeof OffscreenCanvas === "undefined") {
+  // @ts-expect-error test polyfill for canvas dry-run
+  globalThis.OffscreenCanvas = FakeOffscreenCanvas;
+}
+
 function seedProject(tracks: Track[]): void {
   const base = createEmptyProject();
   const project: ProjectDocument = {
@@ -140,11 +165,30 @@ describe("timeline_edit protocol", () => {
     assert.equal(inserted!.text?.strokeWidth, 4);
   });
 
-  it("insertCanvas places a preset overlay on a canvas track", async () => {
+  it("insertCanvas rejects canvas presets", async () => {
     seedProject([]);
     const batch = createMutationBatch();
     const result = await executeTimelineEdit(
       { action: "insertCanvas", presetId: "tactical_hud", startMs: 500 },
+      batch,
+    );
+    assert.equal(result.ok, false);
+    assert.equal(
+      (result.data as { error?: string } | undefined)?.error,
+      "canvas_presets_not_available",
+    );
+  });
+
+  it("insertCanvas places code and saves a reusable canvas asset", async () => {
+    seedProject([]);
+    const batch = createMutationBatch();
+    const result = await executeTimelineEdit(
+      {
+        action: "insertCanvas",
+        name: "HUD",
+        code: "ctx.save(); ctx.globalAlpha = utils.fade; ctx.fillStyle = p.color; ctx.fillRect(w * 0.1, h * 0.1, w * 0.2, h * 0.08); ctx.restore();",
+        startMs: 500,
+      },
       batch,
     );
     assert.equal(result.ok, true, result.summary);
@@ -153,8 +197,43 @@ describe("timeline_edit protocol", () => {
     const clip = canvasTrack!.clips[0]!;
     assert.equal(clip.kind, "canvas");
     assert.equal(clip.startMs, 500);
-    assert.equal(clip.canvas?.presetId, "tactical_hud");
-    assert.ok(clip.canvas?.code.includes("ctx"));
+    assert.ok(clip.canvasAssetId);
+    assert.equal(clip.canvas?.name, "HUD");
+    const asset = (getEditorStore().project.canvasIndex ?? []).find(
+      (c) => c.id === clip.canvasAssetId,
+    );
+    assert.ok(asset);
+  });
+
+  it("insertCanvas reuses a canvas asset from the media bin", async () => {
+    seedProject([]);
+    getEditorStore().upsertCanvasAsset({
+      id: "canvas_hud",
+      name: "HUD",
+      durationMs: 3000,
+      canvas: {
+        name: "HUD",
+        code: "ctx.fillRect(0,0,8,8);",
+        params: {
+          text: "",
+          color: "#22d3ee",
+          speed: 1,
+          intensity: 1,
+          scale: 1,
+        },
+        runtimeError: null,
+      },
+    });
+    const batch = createMutationBatch();
+    const result = await executeTimelineEdit(
+      { action: "insertCanvas", canvasAssetId: "canvas_hud", startMs: 200 },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    const clip = batch.tracks.flatMap((t) => t.clips).find((c) => c.kind === "canvas");
+    assert.ok(clip);
+    assert.equal(clip!.canvasAssetId, "canvas_hud");
+    assert.equal(clip!.startMs, 200);
   });
 
   it("accepts ops as an opsJson string", async () => {
@@ -357,5 +436,38 @@ describe("timeline_edit protocol", () => {
       tracks,
     );
     assert.ok(plan);
+  });
+
+  it("rejects bundled kinetic sticker ids and still inserts vector shapes", async () => {
+    const tracks: Track[] = [
+      {
+        id: "sticker1",
+        type: "sticker",
+        locked: false,
+        hidden: false,
+        clips: [],
+      },
+    ];
+    seedProject(tracks);
+
+    const kinetic = await executeTimelineEdit(
+      { action: "insertSticker", stickerId: "k001", startMs: 0 },
+      createMutationBatch(),
+    );
+    assert.equal(kinetic.ok, false);
+    assert.equal(
+      (kinetic.data as { error: string }).error,
+      "kinetic_stickers_not_available_to_agents",
+    );
+
+    const batch = createMutationBatch();
+    const shape = await executeTimelineEdit(
+      { action: "insertSticker", stickerId: "shape:star", startMs: 0 },
+      batch,
+    );
+    assert.equal(shape.ok, true, shape.summary);
+    const clip = batch.tracks.flatMap((t) => t.clips).find((c) => c.kind === "sticker");
+    assert.ok(clip);
+    assert.equal(clip!.stickerId, "shape");
   });
 });

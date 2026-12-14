@@ -156,6 +156,45 @@ describe("document_patch", () => {
     assert.match(clip.text?.runs?.[1]?.style?.gradient ?? "", /linear-gradient/);
   });
 
+  it("rejects bundled text template and default style ids", () => {
+    seed([
+      {
+        id: "text1",
+        type: "text",
+        locked: false,
+        hidden: false,
+        clips: [textClip()],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        ops: [
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "text.templateId",
+            value: "t001",
+          },
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "text.stylePresetId",
+            value: "outline-black",
+          },
+        ],
+      },
+      batch,
+    );
+    assert.equal(result.ok, false);
+    const failed = (
+      result.data as { failed?: { error?: string } } | undefined
+    )?.failed;
+    assert.equal(failed?.error, "unknown_text_key");
+  });
+
   it("rejects unknown paths with capability hint", () => {
     seed([
       {
@@ -509,6 +548,45 @@ describe("document_patch", () => {
     const canvas = batch.tracks[0]!.clips[0]!.canvas;
     assert.equal(canvas?.params.color, "#ff00aa");
     assert.equal(canvas?.params.text, "ACQUIRE");
+  });
+
+  it("writes media notes on a bin item", () => {
+    seed([
+      {
+        id: "video1",
+        type: "video",
+        locked: false,
+        hidden: false,
+        clips: [],
+      },
+    ]);
+    getEditorStore().upsertMediaAsset({
+      id: "media_a",
+      name: "A.mp4",
+      kind: "video",
+      path: "media/a.mp4",
+      durationMs: 2000,
+    });
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        ops: [
+          {
+            op: "set",
+            target: "media",
+            mediaId: "media_a",
+            path: "notes",
+            value: "Mute original audio. Use as B-roll.",
+          },
+        ],
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    assert.equal(
+      getEditorStore().project.mediaIndex.find((m) => m.id === "media_a")?.notes,
+      "Mute original audio. Use as B-roll.",
+    );
   });
 
   it("patches project playhead and selection", () => {

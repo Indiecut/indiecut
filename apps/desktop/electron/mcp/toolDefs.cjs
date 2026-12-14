@@ -37,7 +37,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "inspect",
     description:
-      "START HERE: read live editor state (selection, project, skim, track, clip, playhead, stickers, transitions, filters, effects, media). Project includes canvas/safeZone. Times are milliseconds.",
+      "START HERE: read live editor state (selection, project, skim, track, clip, playhead, transitions, filters, effects, media). Project includes canvas/safeZone. Media and clips include notes when present. Times are milliseconds.",
     inputSchema: {
       type: "object",
       properties: {
@@ -50,7 +50,6 @@ const PROTOCOL_TOOLS = [
             "playhead",
             "skim",
             "track",
-            "stickers",
             "transitions",
             "filters",
             "effects",
@@ -95,7 +94,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "document_patch",
     description:
-      "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, or track. Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
+      "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, track, or media. Media notes: target=media, mediaId, path=notes. Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
     inputSchema: {
       type: "object",
       properties: {
@@ -116,9 +115,10 @@ const PROTOCOL_TOOLS = [
               },
               target: {
                 type: "string",
-                enum: ["clip", "project", "session", "track"],
+                enum: ["clip", "project", "session", "track", "media"],
               },
               clipId: { type: "string" },
+              mediaId: { type: "string" },
               trackId: { type: "string" },
               path: { type: "string" },
               animPath: { type: "string" },
@@ -137,7 +137,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "timeline_edit",
     description:
-      "Structural timeline ops via action= or ops[] batch: move, trim, split, delete, insertText/Sticker/Media/Canvas, duplicateClip, deleteTrack, addTrack, reorderTrack. collision: none|ripple|spill; snap opt-in. insertMedia supports audio + loopCount. insertCanvas uses presetId or code.",
+      "Structural timeline ops via action= or ops[] batch: move, trim, split, delete, insertText/Sticker/Media/Canvas, duplicateClip, deleteTrack, addTrack, reorderTrack. collision: none|ripple|spill; snap opt-in. insertMedia supports audio + loopCount. insertCanvas uses canvasAssetId or code; invent new overlays with skill_run canvas.generate.",
     inputSchema: {
       type: "object",
       properties: {
@@ -175,8 +175,17 @@ const PROTOCOL_TOOLS = [
         atMs: { type: "number" },
         trackId: { type: "string" },
         content: { type: "string" },
-        stickerId: { type: "string" },
+        stickerId: {
+          type: "string",
+          description:
+            "Vector shape only: shape or shape:<preset>. Drawn stickers use skill_run image.generate asSticker or image.generateStickerPack.",
+        },
         mediaId: { type: "string" },
+        canvasAssetId: {
+          type: "string",
+          description:
+            "insertCanvas: reuse a generated overlay from the media bin",
+        },
         presetId: { type: "string" },
         code: { type: "string" },
         name: { type: "string" },
@@ -207,7 +216,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "skill_run",
     description:
-      "Run a gated generation skill when configured in IndieCut Settings → AI: image.generate (asSticker:true for cutouts/AI stickers/infographics), image.editFrame, voice.generate (optional voiceId; word timestamps by default; transcript saved on media; no auto captions), sfx.generate, captions.auto, canvas.generate, canvas.remix. Bundled kinetic/shape stickers stay timeline_edit insertSticker. Check capabilities_list domain/skill first.",
+      "Run a skill: image.generate (asSticker:true → host bakes transparent PNG stickers/infographics), image.generateStickerPack (items[] → split + bake transparent PNGs), image.editFrame, voice.generate (optional voiceId; word timestamps by default; transcript saved on media; no auto captions), sfx.generate, captions.auto, canvas.generate, canvas.remix when those keys are configured; media.notes.read / media.notes.write are always available. Sticker requests use image.generate asSticker or image.generateStickerPack. Check capabilities_list domain/skill first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -215,6 +224,8 @@ const PROTOCOL_TOOLS = [
         input: { type: "object" },
         prompt: { type: "string" },
         text: { type: "string" },
+        mediaId: { type: "string" },
+        notes: { type: "string" },
         startMs: { type: "number" },
         durationMs: { type: "number" },
         voiceId: {
@@ -225,7 +236,23 @@ const PROTOCOL_TOOLS = [
         asSticker: {
           type: "boolean",
           description:
-            "For image.generate: true = cutout sticker / transparent graphic / overlay infographic (green-screen + remove-bg). Bundled kinetic/shape stickers use timeline_edit insertSticker instead.",
+            "For image.generate: true = cutout sticker / transparent graphic / overlay infographic (host bakes transparent PNG). All drawn stickers use this; timeline_edit insertSticker is vector shapes only.",
+        },
+        mode: {
+          type: "string",
+          description:
+            'For image.generateStickerPack: "icons" (2–9 small props) or "variants" (2–3 expressions/poses of one subject).',
+        },
+        items: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "For image.generateStickerPack: short labels for each sticker (2–9 icons, or 2–3 variants).",
+        },
+        style: {
+          type: "string",
+          description:
+            "Optional shared look for image.generateStickerPack icons mode.",
         },
         trackId: { type: "string" },
         source: { type: "string" },

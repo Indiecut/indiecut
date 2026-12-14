@@ -7,6 +7,7 @@ import {
   isVisualAvTrack,
 } from "../engine/timelineOps";
 import type { Clip, ClipKind, MediaAssetRef, Track } from "../project/types";
+import { addCanvasAssetToTimeline } from "./addCanvasToTimeline";
 import { getEditorStore } from "../store/editorStore";
 
 function newClipId(): string {
@@ -31,9 +32,15 @@ function trackAcceptsAsset(track: Track, asset: MediaAssetRef): boolean {
  * Overlapping ranges spill onto a new track.
  * Video sound stays on the video clip (no auto-split to an audio lane).
  */
+export type AddMediaToTimelineOpts = {
+  startMs?: number;
+  exactStart?: boolean;
+};
+
 export function addMediaToTimeline(
   assetId: string,
   targetTrackId?: string,
+  opts?: AddMediaToTimelineOpts,
 ): Clip | null {
   const store = getEditorStore();
   const { project, magnetEnabled, timelinePxPerSec, commitTracks } = store;
@@ -52,8 +59,11 @@ export function addMediaToTimeline(
   }
 
   const durationMs = Math.max(asset.durationMs, 1000);
-  let startMs = project.playheadMs;
-  if (magnetEnabled) {
+  let startMs =
+    typeof opts?.startMs === "number" && Number.isFinite(opts.startMs)
+      ? opts.startMs
+      : project.playheadMs;
+  if (magnetEnabled && !opts?.exactStart) {
     const edges: number[] = [0, project.playheadMs];
     for (const t of tracks) {
       for (const c of t.clips) {
@@ -97,6 +107,63 @@ export function addMediaToTimeline(
   if (!next) return null;
 
   commitTracks(next, "Add clip", { clipId: placed.id, trackId: track.id });
+  return placed;
+}
+
+/** Place selected bin assets back-to-back from the playhead. */
+export function addMediaIdsToTimeline(assetIds: string[]): number {
+  const store = getEditorStore();
+  const ready = new Set(
+    store.project.mediaIndex
+      .filter(
+        (m) => m.importStatus !== "processing" && m.importStatus !== "error",
+      )
+      .map((m) => m.id),
+  );
+  let startMs = store.project.playheadMs;
+  let placed = 0;
+  for (const id of assetIds) {
+    if (!ready.has(id)) continue;
+    const clip = addMediaToTimeline(id, undefined, {
+      startMs,
+      exactStart: placed > 0,
+    });
+    if (!clip) continue;
+    placed += 1;
+    startMs = clip.startMs + clip.durationMs;
+  }
+  return placed;
+}
+
+/** Place selected media or canvas bin items back-to-back from the playhead. */
+export function addBinIdsToTimeline(assetIds: string[]): number {
+  const store = getEditorStore();
+  const mediaReady = new Set(
+    store.project.mediaIndex
+      .filter(
+        (m) => m.importStatus !== "processing" && m.importStatus !== "error",
+      )
+      .map((m) => m.id),
+  );
+  const canvasIds = new Set((store.project.canvasIndex ?? []).map((c) => c.id));
+  let startMs = store.project.playheadMs;
+  let placed = 0;
+  for (const id of assetIds) {
+    const clip = canvasIds.has(id)
+      ? addCanvasAssetToTimeline(id, undefined, {
+          startMs,
+          exactStart: placed > 0,
+        })
+      : mediaReady.has(id)
+        ? addMediaToTimeline(id, undefined, {
+            startMs,
+            exactStart: placed > 0,
+          })
+        : null;
+    if (!clip) continue;
+    placed += 1;
+    startMs = clip.startMs + clip.durationMs;
+  }
   return placed;
 }
 

@@ -8,6 +8,7 @@ import "./track";
 import "./vision";
 import "./assets";
 import "./skills";
+import "./mediaNotes";
 import "./captions";
 import { markCatalogLoaded } from "../buildCatalog";
 
