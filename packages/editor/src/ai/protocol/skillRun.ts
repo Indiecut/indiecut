@@ -17,7 +17,15 @@ import {
 } from "../tools/canvasTools";
 import { executeSfxGenerate } from "../tools/sfxTools";
 import { executeVoiceGenerate } from "../tools/voiceTools";
-import { readMediaNotes, writeMediaNotes } from "../../media/mediaNotes";
+import {
+  completeMediaNoteTasks,
+  completeProjectNoteTasks,
+  parseMediaNotesStatus,
+  readMediaNotes,
+  readProjectNotes,
+  writeMediaNotes,
+  writeProjectNotes,
+} from "../../media/mediaNotes";
 import { markBatchDirty, type MutationBatch } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
 
@@ -152,7 +160,8 @@ export async function executeSkillRun(
   if (skill === "media.notes.read") {
     const mediaId =
       typeof skillInput.mediaId === "string" ? skillInput.mediaId : undefined;
-    const result = readMediaNotes(mediaId);
+    const status = parseMediaNotesStatus(skillInput.status);
+    const result = readMediaNotes(mediaId, { status });
     if (!result.ok) {
       return {
         ok: false,
@@ -163,13 +172,19 @@ export async function executeSkillRun(
         data: result,
       };
     }
+    const label =
+      status === "completed"
+        ? "completed tasks"
+        : status === "all"
+          ? "tasks"
+          : "pending tasks";
     return {
       ok: true,
       summary:
         result.items.length === 1
-          ? `Notes for ${result.items[0]!.name}`
-          : `${result.items.length} media item(s) with notes`,
-      data: { items: result.items },
+          ? `${label} for ${result.items[0]!.name}`
+          : `${result.items.length} media item(s) with ${label}`,
+      data: { status: result.status, items: result.items },
     };
   }
 
@@ -201,6 +216,100 @@ export async function executeSkillRun(
         ? `Set notes on ${written.item.name}`
         : `Cleared notes on ${written.item.name}`,
       data: written.item,
+      mutated: true,
+    };
+  }
+
+  if (skill === "media.notes.complete") {
+    const mediaId =
+      typeof skillInput.mediaId === "string" ? skillInput.mediaId : undefined;
+    const completed = completeMediaNoteTasks(mediaId, {
+      tasks: skillInput.tasks,
+      indexes: skillInput.indexes,
+    });
+    if (!completed.ok) {
+      return {
+        ok: false,
+        summary:
+          completed.error === "missing_mediaId"
+            ? "mediaId is required"
+            : completed.error === "unknown_media"
+              ? `Unknown media: ${completed.mediaId}`
+              : completed.error === "no_open_tasks"
+                ? "All note tasks are already done"
+                : completed.error === "unknown_task"
+                  ? `Unknown note task: ${(completed.missing ?? []).join(", ")}`
+                  : "Could not mark note tasks done",
+        data: completed,
+      };
+    }
+    markBatchDirty(
+      batch,
+      `Marked ${completed.completed.length} note task(s) done on ${completed.item.name}`,
+    );
+    return {
+      ok: true,
+      summary: `Marked ${completed.completed.length} note task(s) done on ${completed.item.name}`,
+      data: completed,
+      mutated: true,
+    };
+  }
+
+  if (skill === "project.notes.read") {
+    const status = parseMediaNotesStatus(skillInput.status);
+    const result = readProjectNotes({ status });
+    const label =
+      status === "completed"
+        ? "completed project tasks"
+        : status === "all"
+          ? "project tasks"
+          : "pending project tasks";
+    return {
+      ok: true,
+      summary: label,
+      data: result,
+    };
+  }
+
+  if (skill === "project.notes.write") {
+    const written = writeProjectNotes(skillInput.notes);
+    markBatchDirty(
+      batch,
+      written.item.hasNotes ? "Set project notes" : "Cleared project notes",
+    );
+    return {
+      ok: true,
+      summary: written.item.hasNotes ? "Set project notes" : "Cleared project notes",
+      data: written.item,
+      mutated: true,
+    };
+  }
+
+  if (skill === "project.notes.complete") {
+    const completed = completeProjectNoteTasks({
+      tasks: skillInput.tasks,
+      indexes: skillInput.indexes,
+    });
+    if (!completed.ok) {
+      return {
+        ok: false,
+        summary:
+          completed.error === "no_open_tasks"
+            ? "All project note tasks are already done"
+            : completed.error === "unknown_task"
+              ? `Unknown project task: ${(completed.missing ?? []).join(", ")}`
+              : "Could not mark project note tasks done",
+        data: completed,
+      };
+    }
+    markBatchDirty(
+      batch,
+      `Marked ${completed.completed.length} project task(s) done`,
+    );
+    return {
+      ok: true,
+      summary: `Marked ${completed.completed.length} project task(s) done`,
+      data: completed,
       mutated: true,
     };
   }

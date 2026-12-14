@@ -92,6 +92,8 @@ describe("dispatchMcpTool", () => {
     assert.ok(props.items);
     assert.ok(props.mode);
     assert.match(skillRun.description, /generateStickerPack/);
+    assert.match(skillRun.description, /media/);
+    assert.match(skillRun.description, /insertMedia/);
   });
 
   it("patches via document_patch with one undo entry", async () => {

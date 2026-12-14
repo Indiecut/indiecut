@@ -20,7 +20,7 @@ import type {
   Track,
   TransitionParams,
 } from "../../project/types";
-import { writeMediaNotes } from "../../media/mediaNotes";
+import { writeMediaNotes, writeProjectNotes } from "../../media/mediaNotes";
 import { getEditorStore } from "../../store/editorStore";
 import { getCapability } from "../catalog/register";
 import {
@@ -1027,10 +1027,32 @@ function applyProjectOp(
   op: Record<string, unknown>,
 ): ToolResult {
   const path = typeof op.path === "string" ? op.path : "";
+  if (path === "notes") {
+    const value = op.op === "unset" ? "" : op.value;
+    const written = writeProjectNotes(value);
+    markBatchDirty(
+      batch,
+      written.item.hasNotes ? "Set project notes" : "Cleared project notes",
+    );
+    return {
+      ok: true,
+      summary: written.item.hasNotes ? "Set project notes" : "Cleared project notes",
+      data: {
+        ok: true,
+        target: "project",
+        path,
+        notes: written.item.notes,
+        openTasks: written.item.openTasks,
+        openCount: written.item.openCount,
+        doneCount: written.item.doneCount,
+      },
+      mutated: true,
+    };
+  }
   if (!PROJECT_PATHS.has(path as keyof ProjectHeaderSnapshot)) {
     return {
       ok: false,
-      summary: `Unknown project path: ${path}. Call capability_describe on project.spec.`,
+      summary: `Unknown project path: ${path}. Call capability_describe on project.spec or project.notes.`,
       data: { error: "unknown_path", path, hint: "project.spec" },
     };
   }
@@ -1253,6 +1275,9 @@ function applyMediaNotesOp(
       mediaId: written.item.id,
       notes: written.item.notes,
       hasNotes: written.item.hasNotes,
+      tasks: written.item.tasks,
+      openTasks: written.item.openTasks,
+      doneTasks: written.item.doneTasks,
     },
     mutated: true,
   };

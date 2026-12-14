@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AudioBasicPanel } from "../inspector/AudioBasicPanel";
 import {
   EffectClipPanel,
@@ -11,7 +11,11 @@ import { StickerBasicPanel } from "../inspector/StickerBasicPanel";
 import { TextBasicPanel } from "../inspector/TextBasicPanel";
 import { VideoBasicPanel } from "../inspector/VideoBasicPanel";
 import { formatTimecode, timelineDurationMs } from "../engine/time";
-import { normalizeMediaNotes } from "../media/mediaNotes";
+import {
+  formatMediaNoteTasks,
+  parseMediaNoteTasks,
+  type MediaNoteTask,
+} from "../media/mediaNotes";
 import type { CanvasAssetRef, Clip, MediaAssetRef, Track } from "../project/types";
 import { findClip, useEditorStore } from "../store/editorStore";
 import { findSticker, loadStickerManifest } from "../stickers/manifest";
@@ -280,6 +284,13 @@ export function InspectorPanel() {
             <dd>{formatTimecode(durationMs, project.fps)}</dd>
           </div>
         </dl>
+        <MediaNotesField
+          notes={project.notes}
+          emptyHint="Add project tasks. The AI follows open items and marks them done."
+          onCommit={(notes) =>
+            useEditorStore.getState().patchProject({ notes })
+          }
+        />
         <p className="inspector-panel__hint">
           Select a clip on the timeline or a media item to inspect.
         </p>
@@ -402,28 +413,168 @@ function MediaAssetInspector({ media }: { media: MediaAssetRef }) {
 function MediaNotesField({
   notes,
   onCommit,
+  emptyHint = "No tasks yet. Add one for you and the AI.",
 }: {
   notes?: string;
   onCommit: (notes: string | undefined) => void;
+  emptyHint?: string;
 }) {
-  const [draft, setDraft] = useState(notes ?? "");
+  const [tasks, setTasks] = useState<MediaNoteTask[]>(() =>
+    parseMediaNoteTasks(notes),
+  );
+  const [draft, setDraft] = useState("");
+  const [showDone, setShowDone] = useState(false);
+  const draftRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    setDraft(notes ?? "");
+    setTasks(parseMediaNoteTasks(notes));
   }, [notes]);
 
-  return (
-    <label className="inspector-notes">
-      <span className="inspector-notes__label">Notes</span>
-      <textarea
-        className="inspector-notes__input"
-        value={draft}
-        rows={6}
-        placeholder="Usage guide, edit instructions, or a reminder for yourself and the AI"
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => onCommit(normalizeMediaNotes(draft))}
+  const commitTasks = (next: MediaNoteTask[]) => {
+    const cleaned = next
+      .map((task, index) => ({
+        index,
+        text: task.text,
+        done: task.done,
+      }))
+      .filter((task) => task.text.trim());
+    setTasks(cleaned);
+    onCommit(formatMediaNoteTasks(cleaned));
+  };
+
+  const addDraft = () => {
+    const text = draft.trim();
+    if (!text) return;
+    commitTasks([...tasks, { index: tasks.length, text, done: false }]);
+    setDraft("");
+    draftRef.current?.focus();
+  };
+
+  const pending = tasks
+    .map((task, index) => ({ task, index }))
+    .filter((row) => !row.task.done);
+  const completed = tasks
+    .map((task, index) => ({ task, index }))
+    .filter((row) => row.task.done);
+
+  const renderRow = (task: MediaNoteTask, i: number) => (
+    <li
+      key={i}
+      className={
+        task.done
+          ? "inspector-notes__item inspector-notes__item--done"
+          : "inspector-notes__item"
+      }
+    >
+      <input
+        className="inspector-notes__check"
+        type="checkbox"
+        checked={task.done}
+        aria-label={task.done ? "Mark task open" : "Mark task done"}
+        onChange={() =>
+          commitTasks(
+            tasks.map((row, index) =>
+              index === i ? { ...row, done: !row.done } : row,
+            ),
+          )
+        }
       />
-    </label>
+      <input
+        className="inspector-notes__task"
+        value={task.text}
+        placeholder="Task"
+        onChange={(e) => {
+          const text = e.target.value;
+          setTasks((current) =>
+            current.map((row, index) =>
+              index === i ? { ...row, text } : row,
+            ),
+          );
+        }}
+        onBlur={(e) => {
+          const text = e.currentTarget.value;
+          commitTasks(
+            tasks.map((row, index) =>
+              index === i ? { ...row, text } : row,
+            ),
+          );
+        }}
+      />
+      <button
+        type="button"
+        className="inspector-notes__remove"
+        aria-label="Remove task"
+        onClick={() => commitTasks(tasks.filter((_, index) => index !== i))}
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path
+            d="M3 3l6 6M9 3L3 9"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+    </li>
+  );
+
+  return (
+    <div className="inspector-notes">
+      <div className="inspector-notes__header">
+        <span className="inspector-notes__label">Tasks</span>
+        <span className="inspector-notes__count">
+          {pending.length} open
+        </span>
+      </div>
+      <div className="inspector-notes__card">
+        {pending.length === 0 && completed.length === 0 ? (
+          <p className="inspector-notes__empty">{emptyHint}</p>
+        ) : (
+          <ul className="inspector-notes__list">
+            {pending.map(({ task, index }) => renderRow(task, index))}
+          </ul>
+        )}
+        {completed.length > 0 && (
+          <div className="inspector-notes__done">
+            <button
+              type="button"
+              className="inspector-notes__done-toggle"
+              onClick={() => setShowDone((open) => !open)}
+            >
+              {showDone ? "Hide completed" : "Completed"} · {completed.length}
+            </button>
+            {showDone && (
+              <ul className="inspector-notes__list">
+                {completed.map(({ task, index }) => renderRow(task, index))}
+              </ul>
+            )}
+          </div>
+        )}
+        <form
+          className="inspector-notes__composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            addDraft();
+          }}
+        >
+          <input
+            ref={draftRef}
+            className="inspector-notes__draft"
+            value={draft}
+            placeholder="Add a task"
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="inspector-notes__add"
+            disabled={!draft.trim()}
+          >
+            Add
+          </button>
+        </form>
+      </div>
+    </div>
   );
 }
 

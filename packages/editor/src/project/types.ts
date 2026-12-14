@@ -506,7 +506,7 @@ export type CanvasAssetRef = {
   blendMode?: BlendMode;
   canvas: CanvasClipParams;
   favorite?: boolean;
-  /** Same notes contract as media bin items. */
+  /** Task-list notes; same contract as media bin items. */
   notes?: string;
 };
 
@@ -623,8 +623,8 @@ export type MediaAssetRef = {
   /** User-starred asset; shown under the Favorites media filter. */
   favorite?: boolean;
   /**
-   * Freeform notes attached to this media (usage guide, edit instructions,
-   * personal reminders). Agents read these when the user says to use or follow the media.
+   * Task-list notes attached to this media. Each line is a job: `- [ ]` still
+   * to do, `- [x]` already done. Agents follow open tasks, then mark them done.
    */
   notes?: string;
 };
@@ -737,6 +737,11 @@ export type ProjectDocument = {
   mediaIndex: MediaAssetRef[];
   /** AI / project canvas overlays reusable from the Media bin. */
   canvasIndex: CanvasAssetRef[];
+  /**
+   * Project-level task list. Same checklist contract as media-bin notes:
+   * `- [ ]` still to do, `- [x]` already done.
+   */
+  notes?: string;
   updatedAt: string;
 };
 

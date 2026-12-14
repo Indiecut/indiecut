@@ -9,7 +9,10 @@ import { getAiSecretsCached } from "../secrets/aiSecrets";
 import { capturePreviewComposite } from "../../preview/previewWorkerClient";
 import { bakeGreenScreenImageToPng } from "./bakeStickerAlpha";
 import { captureSourceFrameBytes } from "./captureTools";
-import { importGeneratedImageOntoTracks } from "./importGeneratedImage";
+import {
+  importGeneratedImageIntoMedia,
+  importGeneratedImageOntoTracks,
+} from "./importGeneratedImage";
 import {
   promptImpliesStickerCutout,
   withStickerGreenScreen,
@@ -134,7 +137,6 @@ export async function executeImageGenerateStickerPack(
     style,
     layout,
   });
-  const timing = parseTiming(input);
 
   try {
     const generated = await generateImage({
@@ -164,13 +166,9 @@ export async function executeImageGenerateStickerPack(
     }
 
     const mediaIds: string[] = [];
-    const clipIds: string[] = [];
-    const placedItems: Array<{
+    const packItems: Array<{
       label: string;
       mediaId: string;
-      clipId: string;
-      trackId: string;
-      startMs: number;
     }> = [];
 
     let firstThumb: { bytes: Uint8Array; mimeType: "image/png" } | null = null;
@@ -180,41 +178,29 @@ export async function executeImageGenerateStickerPack(
         sticker.label.length > 40
           ? `${sticker.label.slice(0, 37)}…`
           : sticker.label;
-      const imported = await importGeneratedImageOntoTracks({
+      const imported = await importGeneratedImageIntoMedia({
         bytes: sticker.bytes,
         mimeType: "image/png",
         name: `AI sticker: ${short}`,
-        tracks: batch.tracks,
-        startMs: timing.startMs,
-        durationMs: timing.durationMs,
-        exactStart: timing.exactStart,
-        preferOverlay: true,
-        targetTrackId:
-          typeof input.trackId === "string" ? input.trackId : undefined,
       });
-      batch.tracks = imported.placed.tracks;
       mediaIds.push(imported.assetId);
-      clipIds.push(imported.placed.clip.id);
-      placedItems.push({
+      packItems.push({
         label: sticker.label,
         mediaId: imported.assetId,
-        clipId: imported.placed.clip.id,
-        trackId: imported.placed.trackId,
-        startMs: imported.placed.clip.startMs,
       });
       if (!firstThumb) {
         firstThumb = { bytes: imported.bytes, mimeType: "image/png" };
       }
     }
 
-    const summary = `Generated sticker pack (${placedItems.length} transparent PNGs)`;
+    const summary = `Generated sticker pack (${packItems.length} transparent PNGs in media)`;
     batch.labels.push(summary);
     batch.dirty = true;
     if (firstThumb) {
       batch.resultThumb = {
         bytes: firstThumb.bytes,
         mimeType: firstThumb.mimeType,
-        detail: `${mode} pack → ${placedItems.map((p) => p.label).join(", ")}`,
+        detail: `${mode} pack → ${packItems.map((p) => p.label).join(", ")}`,
       };
     }
 
@@ -225,11 +211,11 @@ export async function executeImageGenerateStickerPack(
         ok: true,
         skill: "image.generateStickerPack",
         mode,
-        items: placedItems.map((p) => p.label),
+        items: packItems.map((p) => p.label),
         mediaIds,
-        clipIds,
-        stickers: placedItems,
+        stickers: packItems,
         failedLabels: split.failedLabels,
+        next: "Place pack stickers later with timeline_edit insertMedia using each mediaId at the scene times they belong.",
       },
       mutated: true,
     };

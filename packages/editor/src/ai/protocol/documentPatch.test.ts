@@ -585,7 +585,38 @@ describe("document_patch", () => {
     assert.equal(result.ok, true, result.summary);
     assert.equal(
       getEditorStore().project.mediaIndex.find((m) => m.id === "media_a")?.notes,
-      "Mute original audio. Use as B-roll.",
+      "- [ ] Mute original audio. Use as B-roll.",
+    );
+  });
+
+  it("writes project-level tasks on Project info", () => {
+    seed([
+      {
+        id: "video1",
+        type: "video",
+        locked: false,
+        hidden: false,
+        clips: [],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        ops: [
+          {
+            op: "set",
+            target: "project",
+            path: "notes",
+            value: "Cut a 15s teaser. Keep captions high contrast.",
+          },
+        ],
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    assert.equal(
+      getEditorStore().project.notes,
+      "- [ ] Cut a 15s teaser. Keep captions high contrast.",
     );
   });
 

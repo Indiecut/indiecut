@@ -1325,6 +1325,10 @@ export function parseProjectJson(raw: string): ProjectDocument {
     tracks: tracks.length > 0 ? tracks : defaults.tracks,
     mediaIndex,
     canvasIndex,
+    notes:
+      typeof parsed.notes === "string" && parsed.notes.trim()
+        ? parsed.notes
+        : undefined,
     updatedAt: asString(parsed.updatedAt, new Date().toISOString()),
   });
 }

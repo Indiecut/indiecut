@@ -116,7 +116,7 @@ registerCapability({
   }),
   constraints: [
     "Kinetic / bundled 500 sticker catalog is editor UI only — agents cannot list or insert those ids",
-    "Drawn stickers, icons, and cutouts → skill_run image.generate with asSticker:true, or image.generateStickerPack for packs",
+    "Drawn stickers, icons, and cutouts → skill_run image.generate with asSticker:true, or image.generateStickerPack for packs (packs land in media; then insertMedia)",
     "Optional stickerStyle { shapePreset, points, fill, stroke, strokeWidth } on shape stickers",
   ],
 });
@@ -145,6 +145,7 @@ registerCapability({
   status: "experimental",
   constraints: [
     "Media must already exist in the project media library",
+    "Generated sticker-pack PNGs live in media — place each one here at the scene times it belongs",
     "Supports audio (audio lanes) and video/image (video/overlay lanes)",
     "loopCount (1-64) places N back-to-back copies",
     "startMsList (1-500 ms values) places one copy at each exact start time in one Undo; not combined with startMs or loopCount",

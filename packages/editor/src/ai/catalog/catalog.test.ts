@@ -31,6 +31,11 @@ describe("capability catalog", () => {
     assert.ok(ids.has("media.notes"));
     assert.ok(ids.has("skill.media.notes.read"));
     assert.ok(ids.has("skill.media.notes.write"));
+    assert.ok(ids.has("skill.media.notes.complete"));
+    assert.ok(ids.has("project.notes"));
+    assert.ok(ids.has("skill.project.notes.read"));
+    assert.ok(ids.has("skill.project.notes.write"));
+    assert.ok(ids.has("skill.project.notes.complete"));
     assert.ok(ids.has("captions.auto"));
     assert.ok(!ids.has("assets.stickers"));
   });
@@ -43,6 +48,10 @@ describe("capability catalog", () => {
     assert.ok(!bare.some((r) => r.skill === "canvas.generate"));
     assert.ok(bare.some((r) => r.skill === "media.notes.read"));
     assert.ok(bare.some((r) => r.skill === "media.notes.write"));
+    assert.ok(bare.some((r) => r.skill === "media.notes.complete"));
+    assert.ok(bare.some((r) => r.skill === "project.notes.read"));
+    assert.ok(bare.some((r) => r.skill === "project.notes.write"));
+    assert.ok(bare.some((r) => r.skill === "project.notes.complete"));
     const gated = buildCapabilityIndex({
       imageGemini: true,
       chatClaude: true,
@@ -73,6 +82,27 @@ describe("capability catalog", () => {
     const constraints = JSON.stringify(desc.constraints ?? []);
     assert.match(constraints, /2–9|2-9/);
     assert.match(constraints, /image\.generate/);
+    assert.match(constraints, /media bin/);
+    assert.match(constraints, /insertMedia/);
+    assert.doesNotMatch(schema, /startMs|durationMs|trackId/);
+  });
+
+  it("describes project.notes.read with pending/completed status", async () => {
+    const desc = await describeCapability("skill.project.notes.read");
+    assert.ok(desc);
+    const schema = JSON.stringify(desc.schema);
+    assert.match(schema, /pending/);
+    assert.match(schema, /completed/);
+  });
+
+  it("describes media.notes.read with pending/completed status", async () => {
+    const desc = await describeCapability("skill.media.notes.read");
+    assert.ok(desc);
+    const schema = JSON.stringify(desc.schema);
+    assert.match(schema, /pending/);
+    assert.match(schema, /completed/);
+    const constraints = JSON.stringify(desc.constraints ?? []);
+    assert.match(constraints, /pending/);
   });
 
   it("describes a capability with JSON schema", async () => {

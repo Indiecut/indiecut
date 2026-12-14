@@ -319,7 +319,7 @@ const SKILL_RUN_SCHEMA = {
     skill: {
       type: "string",
       description:
-        "Skill id e.g. image.generate, image.generateStickerPack, image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, media.notes.read, media.notes.write",
+        "Skill id e.g. image.generate, image.generateStickerPack, image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, media.notes.read, media.notes.write, media.notes.complete, project.notes.read, project.notes.write, project.notes.complete",
     },
     input: { type: "object" },
     prompt: { type: "string" },
@@ -327,11 +327,29 @@ const SKILL_RUN_SCHEMA = {
     mediaId: {
       type: "string",
       description:
-        "media.notes.read / media.notes.write: media or canvas bin id. Omit on read to use the selected media item.",
+        "media.notes.read / media.notes.write / media.notes.complete: media or canvas bin id. Omit on read/complete to use the selected media item.",
+    },
+    status: {
+      type: "string",
+      description:
+        "media.notes.read / project.notes.read: pending (default), completed, or all. Use pending to follow notes; completed only when finished tasks are needed.",
     },
     notes: {
       type: "string",
-      description: "media.notes.write: note text. Empty string clears notes.",
+      description:
+        "media.notes.write / project.notes.write: task list text. Host stores - [ ] / - [x] lines. Empty string clears notes.",
+    },
+    tasks: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "media.notes.complete / project.notes.complete: task texts to mark done. Omit with indexes to mark every open task done.",
+    },
+    indexes: {
+      type: "array",
+      items: { type: "number" },
+      description:
+        "media.notes.complete / project.notes.complete: 0-based task indexes to mark done.",
     },
     startMs: { type: "number" },
     durationMs: { type: "number" },
@@ -441,7 +459,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "inspect",
       description:
-        "START HERE: read live editor state (selection, project, skim, track, clip, playhead, transitions, filters, effects, media). Project includes canvasWidth/Height/safeZone/coordSpace. Clip includes keyframes, audio/adjust/FX, caption cues, and mediaNotes when the source media has notes. Times are milliseconds.",
+        "START HERE: read live editor state (selection, project, skim, track, clip, playhead, transitions, filters, effects, media). Project includes canvasWidth/Height/safeZone/coordSpace plus open project tasks and doneCount. Clip includes keyframes, audio/adjust/FX, caption cues, and openMediaNoteTasks when the source media has notes. Completed note tasks stay off inspect — read them with media.notes.read or project.notes.read status completed. Times are milliseconds.",
       input_schema: INSPECT_SCHEMA,
       mutates: false,
       handler: (input) => executeInspect(input),
@@ -457,7 +475,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "document_patch",
       description:
-        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, track, or media. Media notes: target=media, mediaId, path=notes. Pass ops:[...] or opsJson (JSON string, for large batches). Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
+        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, track, or media. Media notes: target=media, mediaId, path=notes. Project tasks: target=project, path=notes. Pass ops:[...] or opsJson (JSON string, for large batches). Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
       input_schema: DOCUMENT_PATCH_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeDocumentPatch(input, ctx.batch),
@@ -481,7 +499,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "skill_run",
       description:
-        "Run a skill: image.generate (asSticker:true → host bakes transparent PNG stickers/infographics), image.generateStickerPack (items[] → split + bake transparent PNGs), image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, canvas.remix when those keys are configured; media.notes.read / media.notes.write are always available. Sticker requests use image.generate asSticker or image.generateStickerPack. Check capabilities_list domain/skill first.",
+        "Run a skill: image.generate (asSticker:true → host bakes transparent PNG stickers/infographics), image.generateStickerPack (items[] → split + bake transparent PNGs into media; place later with insertMedia), image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, canvas.remix when those keys are configured; media.notes.* and project.notes.* are always available. notes.read status defaults to pending; pass completed or all for finished tasks. Follow open note tasks only, then mark them done. Sticker requests use image.generate asSticker or image.generateStickerPack. Check capabilities_list domain/skill first.",
       input_schema: SKILL_RUN_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeSkillRun(input, ctx.batch, ctx.signal),

@@ -19,6 +19,9 @@ inspect(kind=project) also returns:
 - coordSpace { xMin, xMax, yMin, yMax } (centered origin, layout px)
 - safeZone { top, right, bottom, left } TikTok-ish insets in px
 - aspectMatched
+- open project tasks + openCount + doneCount when Project info has tasks
+
+Project-level tasks live on project.notes — see capability project.notes.
 
 Place text/stickers using coordSpace + safeZone — not the raw host viewport.
 `,

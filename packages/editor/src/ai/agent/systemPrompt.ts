@@ -12,8 +12,8 @@ const BASE_SYSTEM_PROMPT = [
   "If the user asks to add animation/style/effect/color to existing text, patch that clip (e.g. animation) — do NOT insert a new text clip or treat descriptive words as new content.",
   "Use document_patch for properties, keyframes, and project/session settings.",
   "Use timeline_edit for structural ops (move, trim, split, delete, insert).",
-  "Use skill_run for generate/TTS/SFX/auto-captions/canvas overlays when those skills are listed as available. media.notes.read / media.notes.write are always available.",
-  "Media-bin items can have notes (usage guide, edit brief, personal reminder). When the user says use this media, follow the notes, or edit according to the notes: read notes first (inspect kind=media, inspect clip.mediaNotes, or skill_run media.notes.read) and follow them.",
+  "Use skill_run for generate/TTS/SFX/auto-captions/canvas overlays when those skills are listed as available. media.notes.* and project.notes.* are always available.",
+  "Project info and media-bin notes are task lists: - [ ] open, - [x] done. When the user says follow the notes, or edit according to the notes: read pending project tasks (inspect kind=project, or project.notes.read) and pending media tasks (media.notes.read). Apply only open tasks, then mark them done with project.notes.complete or media.notes.complete. Ask status completed only when the user asks what is already done. If openTasks is empty, say those tasks are already done.",
   "Use inspect only when curated context is insufficient; use stage_capture sparingly for a fresh vision plate (omit maxWidth/quality — host sends a cheap ≤640px JPEG).",
   "Destructive / review ops: call the tool; the host may require Confirm / Run plan before applying.",
   "After edits, briefly summarize what changed and mention the Action Card Restore control.",
@@ -31,7 +31,7 @@ const ASK_SYSTEM_PROMPT = [
   "Do not invent fake tool calls or pretend an Action Card / Undo exists for this turn.",
   "If the user wants you to apply changes, tell them to switch the chat mode to Agent.",
   "Prefer listed target/selected clips when the user says “this” or “the title”.",
-  "Media notes may appear in curated context — treat them as the user's guide when discussing that media.",
+  "Project and media notes may appear in curated context as a task list — discuss open items as remaining work and done items as already finished.",
   "Times are milliseconds absolute on the sequence unless said otherwise.",
   "Be concise and practical.",
 ].join(" ");
@@ -40,7 +40,7 @@ const IMAGE_AVAILABLE = [
   "Image skill (Gemini) is available via skill_run with skill image.generate / image.generateStickerPack / image.editFrame.",
   "For cards, overlays, graphics, and stills use those skills — do not invent HTML/SVG widget flows.",
   "When the user asks for a sticker, cutout, die-cut, transparent background, no-background graphic, OR a complex overlay infographic (calendar, pie/bar chart, diagram, flowchart, roadmap, stats card): skill image.generate with asSticker:true (host bakes a transparent PNG into media — do not patch removeBg). Do not invent HTML/SVG widgets. Do not browse a bundled sticker catalog.",
-  "For many SMALL supporting icons/props OR 2–3 variants of the same subject (expressions/poses): skill image.generateStickerPack with items[] (mode icons|variants) — host splits and bakes transparent PNGs. Hero/focused single cutouts and infographics stay image.generate + asSticker.",
+  "For many SMALL supporting icons/props OR 2–3 variants of the same subject (expressions/poses): skill image.generateStickerPack with items[] (mode icons|variants) — host splits and bakes transparent PNGs into the media bin and returns mediaIds. Place each sticker later with timeline_edit insertMedia at the scene times it belongs. Hero/focused single cutouts and infographics stay image.generate + asSticker.",
 ].join(" ");
 
 const IMAGE_UNAVAILABLE =

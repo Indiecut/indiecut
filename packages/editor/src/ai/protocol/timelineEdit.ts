@@ -648,7 +648,7 @@ async function executeInsertSticker(
     return {
       ok: false,
       summary:
-        "Bundled kinetic stickers are editor-only. Generate a sticker with skill_run image.generate (asSticker:true) or a pack with image.generateStickerPack.",
+        "Bundled kinetic stickers are editor-only. Generate a sticker with skill_run image.generate (asSticker:true). Pack stickers land in media via image.generateStickerPack; place them with insertMedia.",
       data: {
         error: "kinetic_stickers_not_available_to_agents",
         stickerId,

@@ -25,7 +25,7 @@ registerCapability({
     "Do NOT invent HTML/SVG/widget calendars or charts — generate them as asSticker images.",
     "Transparent / alpha PNG requests are cutouts: set asSticker:true. Host prompts Gemini with a green plate then bakes a real transparent PNG into media — do not ask Gemini for real transparency, and do NOT patch removeBg.",
     "Any sticker request is this skill with asSticker (or image.generateStickerPack for packs). Bundled 500 kinetic stickers are editor UI only — do not list or insert them. timeline.insertSticker is shape geometry only.",
-    "Many small supporting icons or 2–3 expression/pose variants → image.generateStickerPack instead of calling this skill repeatedly.",
+    "Many small supporting icons or 2–3 expression/pose variants → image.generateStickerPack instead of calling this skill repeatedly. Packs land in media; place each sticker later with timeline.insertMedia.",
   ],
   examples: [
     {
@@ -56,9 +56,9 @@ registerCapability({
   domain: "skill.image",
   title: "Generate sticker pack",
   summary:
-    "Gemini greenscreen sheet → host splits + bakes separate transparent PNG stickers into media. For small supporting icons or 2–3 variants of one subject.",
+    "Gemini greenscreen sheet → host splits + bakes separate transparent PNG stickers into the media bin. Place later with timeline.insertMedia. For small supporting icons or 2–3 variants of one subject.",
   verbs: ["skill"],
-  targets: ["media", "timeline"],
+  targets: ["media"],
   risk: "skill",
   skill: "image.generateStickerPack",
   schema: z.object({
@@ -66,15 +66,12 @@ registerCapability({
     mode: z.enum(["icons", "variants"]).optional(),
     items: z.array(z.string()).min(2).max(9),
     style: z.string().optional(),
-    startMs: z.number().optional(),
-    durationMs: z.number().optional(),
-    trackId: z.string().optional(),
   }),
   constraints: [
-    "Use for SMALL supporting elements (icon packs) or 2–3 variants of the SAME subject (expressions/poses) — not hero/focused cutouts.",
+    "Use for SMALL supporting elements reused across the video (icon packs) or 2–3 variants of the SAME subject (expressions/poses) — not hero/focused cutouts.",
     "Hero stickers, calendars, charts, diagrams, roadmaps, stats cards → image.generate with asSticker:true instead.",
     "mode=icons: 2–9 distinct small icons/props. mode=variants: 2–3 expressions/poses of one identity (landscape sheet).",
-    "Host builds a fixed green-screen grid, splits cells, bakes transparent PNGs into media, and places them — do NOT patch removeBg and do not ask Gemini for real alpha.",
+    "Host builds a fixed green-screen grid, splits cells, and bakes transparent PNGs into the media bin. Returns mediaIds. Place each sticker later with timeline.insertMedia at the scene times it belongs — do NOT patch removeBg and do not ask Gemini for real alpha.",
     "Pass items as short labels (one per sticker). Optional style shares look across an icons pack.",
   ],
   examples: [

@@ -1,4 +1,4 @@
-import { snapshotMediaNotes } from "../../media/mediaNotes";
+import { snapshotMediaNotes, snapshotProjectNotes } from "../../media/mediaNotes";
 import type {
   AspectRatio,
   ColorSpace,
@@ -26,6 +26,8 @@ export type ProjectEditSnapshot = {
   importedMediaIds: string[];
   /** Bin notes at snapshot time (media + canvas ids). */
   mediaNotes?: Record<string, string | null>;
+  /** Project-level task notes at snapshot time. */
+  projectNotes?: string | null;
 };
 
 export type MutationBatch = {
@@ -68,6 +70,7 @@ export function createMutationBatch(): MutationBatch {
       project: snapshotProjectHeader(),
       importedMediaIds: [],
       mediaNotes: snapshotMediaNotes(),
+      projectNotes: snapshotProjectNotes(),
     },
     tracks: structuredClone(beforeTracks),
     projectPatch: {},
@@ -138,5 +141,6 @@ export function afterSnapshotFromBatch(
     },
     importedMediaIds: [...batch.importedMediaIds],
     mediaNotes: snapshotMediaNotes(),
+    projectNotes: snapshotProjectNotes(),
   };
 }

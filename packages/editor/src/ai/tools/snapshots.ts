@@ -1,5 +1,8 @@
 import { getPlatform } from "@indiecut/platform";
-import { applyMediaNotesSnapshot } from "../../media/mediaNotes";
+import {
+  applyMediaNotesSnapshot,
+  applyProjectNotesSnapshot,
+} from "../../media/mediaNotes";
 import type { Track } from "../../project/types";
 import { getEditorStore } from "../../store/editorStore";
 import type {
@@ -82,12 +85,14 @@ function normalizeCheckpoint(parsed: AiCheckpoint): ProjectCheckpointV2 | null {
         project: emptyProject,
         importedMediaIds: [],
         mediaNotes: {},
+        projectNotes: null,
       },
       after: {
         tracks: parsed.after.tracks,
         project: emptyProject,
         importedMediaIds: [],
         mediaNotes: {},
+        projectNotes: null,
       },
     };
   }
@@ -215,4 +220,5 @@ export function restoreProjectEditSnapshot(
     }
   }
   applyMediaNotesSnapshot(snap.mediaNotes);
+  applyProjectNotesSnapshot(snap.projectNotes);
 }

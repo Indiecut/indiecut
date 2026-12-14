@@ -9,7 +9,11 @@ import type {
   Clip,
 } from "../../project/types";
 import { resolveProjectCanvas } from "../../project/resolveProjectCanvas";
-import { notesForClip } from "../../media/mediaNotes";
+import {
+  formatMediaNoteTasks,
+  mediaNotesPayload,
+  notesForClip,
+} from "../../media/mediaNotes";
 import { findClip, getEditorStore } from "../../store/editorStore";
 import { loadTransitionManifest } from "../../transitions/manifest";
 import type { ToolResult } from "../tools/types";
@@ -82,6 +86,39 @@ function summarizeCue(cue: CaptionCue): Record<string, unknown> {
 
 const DEFAULT_CUE_LIMIT = 40;
 
+function pendingNotesText(notes: string | undefined): string | undefined {
+  const payload = mediaNotesPayload(notes);
+  if (!payload) return undefined;
+  return formatMediaNoteTasks(payload.tasks.filter((task) => !task.done));
+}
+
+function pendingNoteFields(
+  notes: string | undefined,
+  scope: "clip" | "selection" | "media",
+): Record<string, unknown> {
+  const payload = mediaNotesPayload(notes);
+  if (!payload) return {};
+  if (scope === "clip") {
+    return {
+      openMediaNoteTasks: payload.openTasks,
+      openMediaNoteTaskCount: payload.openCount,
+      doneMediaNoteTaskCount: payload.doneCount,
+    };
+  }
+  if (scope === "selection") {
+    return {
+      selectedOpenMediaNoteTasks: payload.openTasks,
+      selectedOpenMediaNoteTaskCount: payload.openCount,
+      selectedDoneMediaNoteTaskCount: payload.doneCount,
+    };
+  }
+  return {
+    openTasks: payload.openTasks,
+    openCount: payload.openCount,
+    doneCount: payload.doneCount,
+  };
+}
+
 function sanitizeClip(
   clip: Clip,
   opts?: {
@@ -107,7 +144,8 @@ function sanitizeClip(
     outMs: clip.outMs,
     mediaId: clip.mediaId,
     canvasAssetId: clip.canvasAssetId,
-    mediaNotes: opts?.mediaNotes,
+    mediaNotes: pendingNotesText(opts?.mediaNotes),
+    ...pendingNoteFields(opts?.mediaNotes, "clip"),
     stickerId: clip.stickerId,
     stickerStyle: clip.stickerStyle,
     transform: clip.transform
@@ -258,7 +296,12 @@ export async function executeInspect(
         clipIds: ids,
         clips,
         selectedMediaId,
-        ...(selectedMediaNotes ? { selectedMediaNotes } : {}),
+        ...(selectedMediaNotes
+          ? {
+              selectedMediaNotes: pendingNotesText(selectedMediaNotes),
+              ...pendingNoteFields(selectedMediaNotes, "selection"),
+            }
+          : {}),
       },
     };
   }
@@ -323,6 +366,12 @@ export async function executeInspect(
         coordSpace: canvas.coordSpace,
         safeZone: canvas.safeZone,
         aspectMatched: canvas.aspectMatched,
+        ...(project.notes?.trim()
+          ? {
+              notes: pendingNotesText(project.notes),
+              ...pendingNoteFields(project.notes, "media"),
+            }
+          : {}),
       },
     };
   }
@@ -465,7 +514,7 @@ export async function executeInspect(
       favorite: m.favorite,
       importStatus: m.importStatus,
       hasNotes: Boolean(m.notes?.trim()),
-      ...(m.notes?.trim() ? { notes: m.notes } : {}),
+      ...pendingNoteFields(m.notes, "media"),
     }));
     const canvases = (project.canvasIndex ?? []).map((c) => ({
       id: c.id,
@@ -476,7 +525,7 @@ export async function executeInspect(
       favorite: c.favorite,
       blendMode: c.blendMode,
       hasNotes: Boolean(c.notes?.trim()),
-      ...(c.notes?.trim() ? { notes: c.notes } : {}),
+      ...pendingNoteFields(c.notes, "media"),
     }));
     const assets = [...media, ...canvases];
     return {

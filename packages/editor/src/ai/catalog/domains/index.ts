@@ -9,6 +9,7 @@ import "./vision";
 import "./assets";
 import "./skills";
 import "./mediaNotes";
+import "./projectNotes";
 import "./captions";
 import { markCatalogLoaded } from "../buildCatalog";
 
