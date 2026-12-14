@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("indiecut", {
-  version: "1.2.0",
+  version: "1.2.1",
   dialog: {
     pickProjectFolder: () => ipcRenderer.invoke("dialog:pickProjectFolder"),
     createProjectFolder: (suggestedName, defaultParentPath) =>

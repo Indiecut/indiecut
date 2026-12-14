@@ -251,7 +251,7 @@ function resolveUnderProject(projectPath: string, relativePath: string): string 
 
 export function createWebPlatform(): IndieCutBridge {
   return {
-    version: "1.2.0-web",
+    version: "1.2.1-web",
     capabilities: {
       revealInFolder: false,
       openLocalPath: false,
