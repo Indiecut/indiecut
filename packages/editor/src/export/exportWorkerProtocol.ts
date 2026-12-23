@@ -17,7 +17,7 @@ export type ExportWorkerInit = {
 export type ExportWorkerLoad = {
   type: "load";
   assetId: string;
-  kind: "video" | "image";
+  kind: "video" | "image" | "model";
   buffer: ArrayBuffer;
   mimeHint?: string;
 };

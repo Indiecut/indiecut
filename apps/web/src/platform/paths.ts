@@ -33,6 +33,8 @@ export const MEDIA_EXTENSIONS = [
   "webp",
   "gif",
   "bmp",
+  "glb",
+  "gltf",
 ];
 
 export function isOpfsPath(p: string): boolean {

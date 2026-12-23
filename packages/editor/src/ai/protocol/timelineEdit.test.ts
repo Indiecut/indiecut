@@ -205,6 +205,52 @@ describe("timeline_edit protocol", () => {
     assert.ok(asset);
   });
 
+  it("insertThree places starter code on a three track", async () => {
+    seedProject([]);
+    const { STARTER_THREE_CODE } = await import("../../three/threeStarter");
+    const batch = createMutationBatch();
+    const result = await executeTimelineEdit(
+      {
+        action: "insertThree",
+        name: "Chrono-Core",
+        code: STARTER_THREE_CODE,
+        background: "transparent",
+        startMs: 0,
+        durationMs: 8000,
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    const threeTrack = batch.tracks.find((t) => t.type === "three");
+    assert.ok(threeTrack);
+    const clip = threeTrack!.clips[0]!;
+    assert.equal(clip.kind, "three");
+    assert.equal(clip.three?.name, "Chrono-Core");
+    assert.ok(clip.threeAssetId);
+    assert.ok((getEditorStore().project.threeIndex ?? []).some((a) => a.id === clip.threeAssetId));
+  });
+
+  it("insertThree reuses a three asset from the media bin", async () => {
+    seedProject([]);
+    const { starterThreeParams } = await import("../../three/threeProgram");
+    getEditorStore().upsertThreeAsset({
+      id: "three_core",
+      name: "Chrono-Core",
+      durationMs: 8000,
+      three: starterThreeParams(),
+    });
+    const batch = createMutationBatch();
+    const result = await executeTimelineEdit(
+      { action: "insertThree", threeAssetId: "three_core", startMs: 200 },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    const clip = batch.tracks.flatMap((t) => t.clips).find((c) => c.kind === "three");
+    assert.ok(clip);
+    assert.equal(clip!.threeAssetId, "three_core");
+    assert.equal(clip!.startMs, 200);
+  });
+
   it("insertCanvas reuses a canvas asset from the media bin", async () => {
     seedProject([]);
     getEditorStore().upsertCanvasAsset({

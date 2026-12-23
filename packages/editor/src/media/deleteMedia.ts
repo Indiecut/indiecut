@@ -1,7 +1,7 @@
 import { getPlatform } from "@indiecut/platform";
 import { resolveMediaAbsolutePath } from "../project/mediaPath";
 import { saveProjectNow } from "../project/session";
-import type { CanvasAssetRef, MediaAssetRef } from "../project/types";
+import type { CanvasAssetRef, MediaAssetRef, ThreeAssetRef } from "../project/types";
 import { getEditorStore } from "../store/editorStore";
 
 function isProjectLocalPath(storedPath: string): boolean {
@@ -43,15 +43,19 @@ async function unlinkAssetFiles(
 }
 
 function countTimelineUses(
-  tracks: { clips: { mediaId?: string; canvasAssetId?: string }[] }[],
+  tracks: {
+    clips: { mediaId?: string; canvasAssetId?: string; threeAssetId?: string }[];
+  }[],
   mediaIds: Set<string>,
   canvasIds: Set<string>,
+  threeIds: Set<string>,
 ): number {
   let used = 0;
   for (const track of tracks) {
     for (const clip of track.clips) {
       if (clip.mediaId && mediaIds.has(clip.mediaId)) used += 1;
       if (clip.canvasAssetId && canvasIds.has(clip.canvasAssetId)) used += 1;
+      if (clip.threeAssetId && threeIds.has(clip.threeAssetId)) used += 1;
     }
   }
   return used;
@@ -62,7 +66,7 @@ export async function deleteMediaAsset(assetId: string): Promise<boolean> {
   return deleteMediaAssets([assetId]);
 }
 
-/** Confirm once, then delete every selected bin asset (media or canvas). */
+/** Confirm once, then delete every selected bin asset (media, canvas, or three). */
 export async function deleteMediaAssets(assetIds: string[]): Promise<boolean> {
   const store = getEditorStore();
   const unique = [...new Set(assetIds)];
@@ -72,15 +76,26 @@ export async function deleteMediaAssets(assetIds: string[]): Promise<boolean> {
   const canvases = unique
     .map((id) => (store.project.canvasIndex ?? []).find((c) => c.id === id))
     .filter((c): c is CanvasAssetRef => Boolean(c));
-  if (assets.length === 0 && canvases.length === 0) return false;
+  const threes = unique
+    .map((id) => (store.project.threeIndex ?? []).find((c) => c.id === id))
+    .filter((c): c is ThreeAssetRef => Boolean(c));
+  if (assets.length === 0 && canvases.length === 0 && threes.length === 0) {
+    return false;
+  }
 
   const mediaIds = new Set(assets.map((a) => a.id));
   const canvasIds = new Set(canvases.map((c) => c.id));
-  const used = countTimelineUses(store.project.tracks, mediaIds, canvasIds);
-  const total = assets.length + canvases.length;
+  const threeIds = new Set(threes.map((c) => c.id));
+  const used = countTimelineUses(
+    store.project.tracks,
+    mediaIds,
+    canvasIds,
+    threeIds,
+  );
+  const total = assets.length + canvases.length + threes.length;
   const names =
     total === 1
-      ? `“${assets[0]?.name ?? canvases[0]?.name}”`
+      ? `“${assets[0]?.name ?? canvases[0]?.name ?? threes[0]?.name}”`
       : `${total} items`;
   const message =
     used > 0
@@ -96,6 +111,9 @@ export async function deleteMediaAssets(assetIds: string[]): Promise<boolean> {
   }
   for (const canvas of canvases) {
     store.removeCanvasAsset(canvas.id);
+  }
+  for (const three of threes) {
+    store.removeThreeAsset(three.id);
   }
 
   if (projectPath && assets.length > 0) {

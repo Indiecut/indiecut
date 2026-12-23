@@ -31,6 +31,7 @@ import {
   IconText,
   IconTrackAudio,
   IconTrackCanvas,
+  IconTrackThree,
   IconTrackSticker,
   IconTrackVideo,
   IconTransitionBowtie,
@@ -72,6 +73,10 @@ import {
   addCanvasAssetToTimeline,
   CANVAS_DRAG_MIME,
 } from "../media/addCanvasToTimeline";
+import {
+  addThreeAssetToTimeline,
+  THREE_DRAG_MIME,
+} from "../media/addThreeToTimeline";
 import {
   addSoundEffectToTimeline,
   SOUND_EFFECT_DRAG_MIME,
@@ -145,6 +150,7 @@ const TRACK_SWATCH: Record<TrackType, string> = {
   caption: "var(--track-caption)",
   sticker: "var(--track-sticker)",
   canvas: "var(--track-canvas)",
+  three: "var(--track-three)",
   effect: "var(--track-effect)",
   filter: "var(--track-effect)",
 };
@@ -157,6 +163,7 @@ const TRACK_LABEL: Record<TrackType, string> = {
   caption: "Captions",
   sticker: "Stickers",
   canvas: "Canvas",
+  three: "Three.js",
   effect: "Effects",
   filter: "Filters",
 };
@@ -168,6 +175,7 @@ function isCompactTrack(type: TrackType): boolean {
     type === "caption" ||
     type === "sticker" ||
     type === "canvas" ||
+    type === "three" ||
     type === "effect" ||
     type === "filter"
   );
@@ -183,6 +191,7 @@ const TRACK_TYPE_ICON: Record<TrackType, TrackTypeIcon> = {
   caption: IconTrackCaption,
   sticker: IconTrackSticker,
   canvas: IconTrackCanvas,
+  three: IconTrackThree,
   effect: IconEffects,
   filter: IconFilters,
 };
@@ -1600,6 +1609,7 @@ export function TimelinePanel() {
               types.includes(TEXT_TEMPLATE_DRAG_MIME) ||
               types.includes(STICKER_DRAG_MIME) ||
               types.includes(CANVAS_DRAG_MIME) ||
+              types.includes(THREE_DRAG_MIME) ||
               types.includes(EFFECT_DRAG_MIME) ||
               types.includes(FILTER_DRAG_MIME) ||
               types.includes(TRANSITION_DRAG_MIME)
@@ -1642,6 +1652,11 @@ export function TimelinePanel() {
             const canvasAssetId = e.dataTransfer.getData(CANVAS_DRAG_MIME);
             if (canvasAssetId) {
               addCanvasAssetToTimeline(canvasAssetId, trackId);
+              return;
+            }
+            const threeAssetId = e.dataTransfer.getData(THREE_DRAG_MIME);
+            if (threeAssetId) {
+              addThreeAssetToTimeline(threeAssetId, trackId);
               return;
             }
             const effectId = e.dataTransfer.getData(EFFECT_DRAG_MIME);
@@ -1795,6 +1810,8 @@ export function TimelinePanel() {
                               ? stickerDisplayName(clip.stickerId || "Sticker")
                               : clip.kind === "canvas"
                                 ? clip.canvas?.name || "Canvas"
+                              : clip.kind === "three"
+                                ? clip.three?.name || "Three.js"
                               : clip.kind === "effect"
                                 ? clip.effect?.effectId || "Effect"
                                 : clip.kind === "filter"
@@ -1879,6 +1896,7 @@ export function TimelinePanel() {
                       ) : clip.kind === "text" ||
                         clip.kind === "sticker" ||
                         clip.kind === "canvas" ||
+                        clip.kind === "three" ||
                         clip.kind === "effect" ||
                         clip.kind === "filter" ? (
                         <OverlayLabelClip
@@ -1890,6 +1908,8 @@ export function TimelinePanel() {
                                 ? stickerDisplayName(clip.stickerId || "Sticker")
                                 : clip.kind === "canvas"
                                   ? clip.canvas?.name || "Canvas"
+                                : clip.kind === "three"
+                                  ? clip.three?.name || "Three.js"
                                   : clip.kind === "effect"
                                     ? clip.effect?.effectId || "Effect"
                                     : clip.filter?.lutId || "Filter"

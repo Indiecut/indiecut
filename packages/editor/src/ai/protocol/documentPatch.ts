@@ -19,8 +19,28 @@ import type {
   EffectClipParams,
   Track,
   TransitionParams,
+  ThreeClipParams,
 } from "../../project/types";
+import {
+  isLegacyThreeJson,
+  legacyThreeStub,
+  normalizeThreeParams,
+  OLD_THREE_JSON_ERROR,
+} from "../../three/threeProgram";
+import {
+  applyThreeBlockPatch,
+  removeThreeBlock,
+  setThreeBlockOrder,
+} from "../../three/threeBlocks";
+import { compileThreeCode } from "../../three/compileThreeCode";
 import { writeMediaNotes, writeProjectNotes } from "../../media/mediaNotes";
+import {
+  applyCanvasBlockPatch,
+  lintCanvasBlocks,
+  removeCanvasBlock,
+  setCanvasBlockOrder,
+} from "../../canvas/canvasBlocks";
+import { compileCanvasCode } from "../../canvas/compileCanvasCode";
 import { getEditorStore } from "../../store/editorStore";
 import { getCapability } from "../catalog/register";
 import {
@@ -39,7 +59,7 @@ import {
   type ProjectHeaderSnapshot,
 } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
-import { resolveOpsInput } from "./opsInput";
+import { resolveOpsInput, resolveOpsInputAsync } from "./opsInput";
 
 const TRANSITION_PRESET_ALIASES: Record<string, string> = {
   dissolve: "cross_dissolve",
@@ -266,6 +286,7 @@ function isAllowedClipPath(path: string): boolean {
   if (path.startsWith("masks.")) return true;
   if (path === "caption" || path.startsWith("caption.")) return true;
   if (path === "canvas" || path.startsWith("canvas.")) return true;
+  if (path === "three" || path.startsWith("three.")) return true;
   return CLIP_SET_PATH_PREFIXES.some(
     (p) => p.endsWith(".") && path.startsWith(p),
   );
@@ -286,6 +307,7 @@ function capabilityHint(path: string): string {
   if (path.startsWith("transition")) return "clip.transition";
   if (path.startsWith("caption")) return "captions.style";
   if (path.startsWith("canvas")) return "clip.canvas";
+  if (path.startsWith("three")) return "clip.three";
   return "capabilities_list";
 }
 
@@ -809,6 +831,22 @@ function setClipPath(
           data: { error: "invalid_type", path },
         };
       }
+      const blockLint = lintCanvasBlocks(value);
+      if (blockLint) {
+        return {
+          ok: false,
+          summary: blockLint,
+          data: { error: "canvas_blocks", path },
+        };
+      }
+      const compiled = compileCanvasCode(value);
+      if (compiled instanceof Error) {
+        return {
+          ok: false,
+          summary: compiled.message,
+          data: { error: "canvas_compile", path },
+        };
+      }
       return {
         ...clip,
         canvas: { ...clip.canvas, code: value, runtimeError: null },
@@ -861,6 +899,300 @@ function setClipPath(
         },
       };
     }
+    if (path === "canvas.blockOrder") {
+      if (!Array.isArray(value) || value.some((id) => typeof id !== "string")) {
+        return {
+          ok: false,
+          summary: "canvas.blockOrder must be a string array of block ids",
+          data: { error: "invalid_type", path },
+        };
+      }
+      const ordered = setCanvasBlockOrder(
+        clip.canvas.code,
+        value as string[],
+      );
+      if (!ordered.ok) {
+        return {
+          ok: false,
+          summary: ordered.error,
+          data: { error: "canvas_block_order", path },
+        };
+      }
+      const compiled = compileCanvasCode(ordered.code);
+      if (compiled instanceof Error) {
+        return {
+          ok: false,
+          summary: compiled.message,
+          data: { error: "canvas_compile", path },
+        };
+      }
+      return {
+        ...clip,
+        canvas: { ...clip.canvas, code: ordered.code, runtimeError: null },
+      };
+    }
+    if (path.startsWith("canvas.block.")) {
+      const blockId = path.slice("canvas.block.".length).trim();
+      let code = "";
+      let expectedHash: string | undefined;
+      if (typeof value === "string") {
+        code = value;
+      } else if (value && typeof value === "object" && !Array.isArray(value)) {
+        const obj = value as Record<string, unknown>;
+        if (typeof obj.code !== "string") {
+          return {
+            ok: false,
+            summary: `${path} needs { code, expectedHash? } or a code string`,
+            data: { error: "invalid_type", path },
+          };
+        }
+        code = obj.code;
+        if (typeof obj.expectedHash === "string") expectedHash = obj.expectedHash;
+      } else {
+        return {
+          ok: false,
+          summary: `${path} needs { code, expectedHash? } or a code string`,
+          data: { error: "invalid_type", path },
+        };
+      }
+      const patched = applyCanvasBlockPatch(clip.canvas.code, {
+        blockId,
+        code,
+        expectedHash,
+      });
+      if (!patched.ok) {
+        return {
+          ok: false,
+          summary: patched.error,
+          data: { error: "canvas_block_patch", path, blockId },
+        };
+      }
+      const compiled = compileCanvasCode(patched.code);
+      if (compiled instanceof Error) {
+        return {
+          ok: false,
+          summary: compiled.message,
+          data: { error: "canvas_compile", path, blockId },
+        };
+      }
+      return {
+        ...clip,
+        canvas: { ...clip.canvas, code: patched.code, runtimeError: null },
+      };
+    }
+  }
+
+  if (path === "three" || path.startsWith("three.")) {
+    if (!clip.three) {
+      return {
+        ok: false,
+        summary: "three.* requires an existing three clip",
+        data: { error: "not_three_clip" },
+      };
+    }
+    const current = normalizeThreeParams(clip.three);
+    if (path === "three") {
+      if (!value || typeof value !== "object") {
+        return {
+          ok: false,
+          summary: "three must be an object",
+          data: { error: "invalid_type", path },
+        };
+      }
+      if (isLegacyThreeJson(value)) {
+        return { ...clip, three: legacyThreeStub(value as Record<string, unknown>) };
+      }
+      const next = normalizeThreeParams({
+        ...current,
+        ...(value as Partial<ThreeClipParams>),
+      });
+      if (next.runtimeError === OLD_THREE_JSON_ERROR) {
+        return { ...clip, three: next };
+      }
+      if (next.code) {
+        const compiled = compileThreeCode(next.code);
+        if (compiled instanceof Error) {
+          return {
+            ok: false,
+            summary: compiled.message,
+            data: { error: "three_compile", path },
+          };
+        }
+      }
+      return { ...clip, three: { ...next, runtimeError: null } };
+    }
+    if (path === "three.name") {
+      if (typeof value !== "string") {
+        return {
+          ok: false,
+          summary: "three.name must be a string",
+          data: { error: "invalid_type", path },
+        };
+      }
+      return { ...clip, three: { ...current, name: value } };
+    }
+    if (path === "three.code") {
+      if (typeof value !== "string") {
+        return {
+          ok: false,
+          summary: "three.code must be a string",
+          data: { error: "invalid_type", path },
+        };
+      }
+      const compiled = compileThreeCode(value);
+      if (compiled instanceof Error) {
+        return {
+          ok: false,
+          summary: compiled.message,
+          data: { error: "three_compile", path },
+        };
+      }
+      return {
+        ...clip,
+        three: { ...current, code: value, runtimeError: null },
+      };
+    }
+    if (path === "three.params" && value && typeof value === "object") {
+      return {
+        ...clip,
+        three: {
+          ...current,
+          params: {
+            ...current.params,
+            ...(value as typeof current.params),
+            background:
+              (value as { background?: string }).background === "studio" ||
+              current.params.background === "studio"
+                ? ((value as { background?: string }).background === "transparent"
+                    ? "transparent"
+                    : (value as { background?: string }).background === "studio"
+                      ? "studio"
+                      : current.params.background)
+                : "transparent",
+          },
+        },
+      };
+    }
+    if (path === "three.params.background" || path === "three.background") {
+      if (value !== "transparent" && value !== "studio") {
+        return {
+          ok: false,
+          summary: "three.params.background must be transparent or studio",
+          data: { error: "invalid_type", path },
+        };
+      }
+      return {
+        ...clip,
+        three: {
+          ...current,
+          params: { ...current.params, background: value },
+        },
+      };
+    }
+    if (path.startsWith("three.params.")) {
+      const leaf = path.slice("three.params.".length);
+      if (
+        typeof value !== "string" &&
+        typeof value !== "number" &&
+        typeof value !== "boolean"
+      ) {
+        return {
+          ok: false,
+          summary: `${path} must be string|number|boolean`,
+          data: { error: "invalid_type", path },
+        };
+      }
+      return {
+        ...clip,
+        three: {
+          ...current,
+          params: { ...current.params, [leaf]: value },
+        },
+      };
+    }
+    if (path === "three.blockOrder") {
+      if (!Array.isArray(value) || value.some((id) => typeof id !== "string")) {
+        return {
+          ok: false,
+          summary: "three.blockOrder must be a string array of block ids",
+          data: { error: "invalid_type", path },
+        };
+      }
+      const ordered = setThreeBlockOrder(current.code, value as string[]);
+      if (!ordered.ok) {
+        return {
+          ok: false,
+          summary: ordered.error,
+          data: { error: "three_block_order", path },
+        };
+      }
+      const compiled = compileThreeCode(ordered.code);
+      if (compiled instanceof Error) {
+        return {
+          ok: false,
+          summary: compiled.message,
+          data: { error: "three_compile", path },
+        };
+      }
+      return {
+        ...clip,
+        three: { ...current, code: ordered.code, runtimeError: null },
+      };
+    }
+    if (path.startsWith("three.block.")) {
+      const blockId = path.slice("three.block.".length).trim();
+      let code = "";
+      let expectedHash: string | undefined;
+      if (typeof value === "string") {
+        code = value;
+      } else if (value && typeof value === "object" && !Array.isArray(value)) {
+        const obj = value as Record<string, unknown>;
+        if (typeof obj.code !== "string") {
+          return {
+            ok: false,
+            summary: `${path} needs { code, expectedHash? } or a code string`,
+            data: { error: "invalid_type", path },
+          };
+        }
+        code = obj.code;
+        if (typeof obj.expectedHash === "string") expectedHash = obj.expectedHash;
+      } else {
+        return {
+          ok: false,
+          summary: `${path} needs { code, expectedHash? } or a code string`,
+          data: { error: "invalid_type", path },
+        };
+      }
+      const patched = applyThreeBlockPatch(current.code, {
+        blockId,
+        code,
+        expectedHash,
+      });
+      if (!patched.ok) {
+        return {
+          ok: false,
+          summary: patched.error,
+          data: { error: "three_block_patch", path, blockId },
+        };
+      }
+      const compiled = compileThreeCode(patched.code);
+      if (compiled instanceof Error) {
+        return {
+          ok: false,
+          summary: compiled.message,
+          data: { error: "three_compile", path, blockId },
+        };
+      }
+      return {
+        ...clip,
+        three: { ...current, code: patched.code, runtimeError: null },
+      };
+    }
+    return {
+      ok: false,
+      summary: `Unhandled path: ${path}. Call capability_describe on clip.three.`,
+      data: { error: "unknown_path", path, hint: "clip.three" },
+    };
   }
 
   return {
@@ -885,6 +1217,52 @@ function unsetClipPath(clip: Clip, path: string): Clip | ToolResult {
     const next = { ...clip };
     delete next.masks;
     return next;
+  }
+  if (path.startsWith("three.block.") && clip.three) {
+    const blockId = path.slice("three.block.".length).trim();
+    const removed = removeThreeBlock(clip.three.code, blockId);
+    if (!removed.ok) {
+      return {
+        ok: false,
+        summary: removed.error,
+        data: { error: "three_block_remove", path, blockId },
+      };
+    }
+    const compiled = compileThreeCode(removed.code);
+    if (compiled instanceof Error) {
+      return {
+        ok: false,
+        summary: compiled.message,
+        data: { error: "three_compile", path, blockId },
+      };
+    }
+    return {
+      ...clip,
+      three: { ...clip.three, code: removed.code, runtimeError: null },
+    };
+  }
+  if (path.startsWith("canvas.block.") && clip.canvas) {
+    const blockId = path.slice("canvas.block.".length).trim();
+    const removed = removeCanvasBlock(clip.canvas.code, blockId);
+    if (!removed.ok) {
+      return {
+        ok: false,
+        summary: removed.error,
+        data: { error: "canvas_block_remove", path, blockId },
+      };
+    }
+    const compiled = compileCanvasCode(removed.code);
+    if (compiled instanceof Error) {
+      return {
+        ok: false,
+        summary: compiled.message,
+        data: { error: "canvas_compile", path, blockId },
+      };
+    }
+    return {
+      ...clip,
+      canvas: { ...clip.canvas, code: removed.code, runtimeError: null },
+    };
   }
   return {
     ok: false,
@@ -1327,6 +1705,15 @@ function applySetOp(
     next,
     `${op.op === "unset" ? "Unset" : "Set"} ${path} on ${resolved.clipId}`,
   );
+}
+
+export async function executeDocumentPatchAsync(
+  input: Record<string, unknown>,
+  batch: MutationBatch,
+): Promise<ToolResult> {
+  const ops = await resolveOpsInputAsync(input);
+  if (!Array.isArray(ops)) return ops;
+  return executeDocumentPatch({ ops }, batch);
 }
 
 export function executeDocumentPatch(

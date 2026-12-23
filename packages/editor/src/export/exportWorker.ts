@@ -19,6 +19,8 @@ import {
   resolveCanvasImageSourceMs,
 } from "../canvas/canvasLayerSource";
 import type { CanvasImageSourceLike } from "../canvas/canvasUtils";
+import { threeLayerToSource } from "../three/threeLayerSource";
+import { bindThreeSceneAssets } from "../three/threePreload";
 import { applyCropToCanvas } from "../compositor/crop";
 import { draw } from "../compositor/draw";
 import {
@@ -80,7 +82,12 @@ type ImageEntry = {
   bitmap: ImageBitmap;
 };
 
-type AssetEntry = VideoEntry | ImageEntry;
+type ModelEntry = {
+  kind: "model";
+  buffer: ArrayBuffer;
+};
+
+type AssetEntry = VideoEntry | ImageEntry | ModelEntry;
 
 let stage: OffscreenCanvas | null = null;
 let stageCtx: OffscreenCanvasRenderingContext2D | null = null;
@@ -290,7 +297,7 @@ async function disposeAsset(entry: AssetEntry) {
   if (entry.kind === "video") {
     entry.cursor.dispose();
     await entry.input.dispose();
-  } else {
+  } else if (entry.kind === "image") {
     entry.bitmap.close();
   }
 }
@@ -414,7 +421,9 @@ async function handleLoad(msg: Extract<ExportWorkerRequest, { type: "load" }>) {
   }
 
   try {
-    if (msg.kind === "image") {
+    if (msg.kind === "model") {
+      assets.set(msg.assetId, { kind: "model", buffer: msg.buffer });
+    } else if (msg.kind === "image") {
       const blob = new Blob([msg.buffer], {
         type: msg.mimeHint || "image/*",
       });
@@ -789,6 +798,7 @@ async function resolveCanvasImages(
       map.set(mediaId, entry.bitmap);
       continue;
     }
+    if (entry.kind !== "video") continue;
     try {
       const timestampSec = Math.max(0, sourceMs / 1000);
       const canvas = await entry.cursor.get(timestampSec);
@@ -824,6 +834,7 @@ async function decodeMediaLayer(
   if (!layer.assetId) return null;
   const entry = assets.get(layer.assetId);
   if (!entry) return null;
+  if (entry.kind === "model") return null;
   if (entry.kind === "image") {
     const lut = await resolveLayerLut(layer);
     const animated = applyWholeLayerAnimation({
@@ -990,6 +1001,28 @@ async function drawExportFrame(
         gen,
       );
       if (canvasLayer) composed.push(canvasLayer);
+      continue;
+    }
+
+    if (layer.three) {
+      await bindThreeSceneAssets({
+        params: layer.three.params,
+        getImage: (mediaId) => {
+          const entry = assets.get(mediaId);
+          return entry?.kind === "image" ? entry.bitmap : undefined;
+        },
+        getModelBuffer: (mediaId) => {
+          const entry = assets.get(mediaId);
+          return entry?.kind === "model" ? entry.buffer : undefined;
+        },
+      });
+      const threeLayer = threeLayerToSource(
+        layer,
+        layoutWidth,
+        layoutHeight,
+        "high",
+      );
+      if (threeLayer) composed.push(threeLayer);
       continue;
     }
 

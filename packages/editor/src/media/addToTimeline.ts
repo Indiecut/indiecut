@@ -8,6 +8,7 @@ import {
 } from "../engine/timelineOps";
 import type { Clip, ClipKind, MediaAssetRef, Track } from "../project/types";
 import { addCanvasAssetToTimeline } from "./addCanvasToTimeline";
+import { addThreeAssetToTimeline } from "./addThreeToTimeline";
 import { getEditorStore } from "../store/editorStore";
 
 function newClipId(): string {
@@ -47,6 +48,7 @@ export function addMediaToTimeline(
   const asset = project.mediaIndex.find((m) => m.id === assetId);
   if (!asset || asset.importStatus === "processing") return null;
   if (asset.importStatus === "error") return null;
+  if (asset.kind === "model") return null;
 
   let tracks = project.tracks;
   let preferredTrackId: string | undefined;
@@ -135,17 +137,21 @@ export function addMediaIdsToTimeline(assetIds: string[]): number {
   return placed;
 }
 
-/** Place selected media or canvas bin items back-to-back from the playhead. */
+/** Place selected media, canvas, or Three.js bin items back-to-back from the playhead. */
 export function addBinIdsToTimeline(assetIds: string[]): number {
   const store = getEditorStore();
   const mediaReady = new Set(
     store.project.mediaIndex
       .filter(
-        (m) => m.importStatus !== "processing" && m.importStatus !== "error",
+        (m) =>
+          m.kind !== "model" &&
+          m.importStatus !== "processing" &&
+          m.importStatus !== "error",
       )
       .map((m) => m.id),
   );
   const canvasIds = new Set((store.project.canvasIndex ?? []).map((c) => c.id));
+  const threeIds = new Set((store.project.threeIndex ?? []).map((c) => c.id));
   let startMs = store.project.playheadMs;
   let placed = 0;
   for (const id of assetIds) {
@@ -154,12 +160,17 @@ export function addBinIdsToTimeline(assetIds: string[]): number {
           startMs,
           exactStart: placed > 0,
         })
-      : mediaReady.has(id)
-        ? addMediaToTimeline(id, undefined, {
+      : threeIds.has(id)
+        ? addThreeAssetToTimeline(id, undefined, {
             startMs,
             exactStart: placed > 0,
           })
-        : null;
+        : mediaReady.has(id)
+          ? addMediaToTimeline(id, undefined, {
+              startMs,
+              exactStart: placed > 0,
+            })
+          : null;
     if (!clip) continue;
     placed += 1;
     startMs = clip.startMs + clip.durationMs;

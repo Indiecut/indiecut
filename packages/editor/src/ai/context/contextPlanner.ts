@@ -49,6 +49,7 @@ const PLANNER_SYSTEM = [
   "- broad timeline overview → inspect_broad + local_skim (larger window).",
   "- generate image/voice/sfx/captions → skill; slices [session, skills]; wantVision only if editing a frame.",
   "- HUD / reticle / animated overlay / glitch VHS / kinetic lower-third / procedural canvas layer → skill canvas.generate (or canvas.remix for an existing canvas clip); slices [session, skills].",
+  "- 3D scene / Three.js / Chrono-Core / lit sculpture → timeline.insertThree with blocked Three.js code (three track). Keep 2D HUD/titles on canvas or text. Patch three.block.<id> to change one part.",
   '- Sticker / cutout / die-cut / transparent-background / infographic (calendar, pie chart, diagram, etc.) → skill image.generate with asSticker; slices [session, skills]. Never plan a bundled kinetic sticker catalog lookup.',
   "- sticker pack / many small icons / 2–3 expression or pose variants of one subject → skill image.generateStickerPack (media bin only); place later with timeline.insertMedia; slices [session, skills].",
   "- look/looks/frame/preview questions → vision; wantVision true; slices [session] (+ target if deixis).",

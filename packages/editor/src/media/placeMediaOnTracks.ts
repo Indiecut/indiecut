@@ -75,6 +75,7 @@ export function placeMediaOnTracks(
   opts: PlaceMediaOnTracksOpts,
 ): PlaceMediaOnTracksResult | null {
   const { asset } = opts;
+  if (asset.kind === "model") return null;
   let tracks = opts.tracks;
   let preferredTrackId: string | undefined;
 

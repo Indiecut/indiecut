@@ -1,4 +1,5 @@
 import { collectCanvasImageMediaIds } from "../canvas/canvasImageMedia";
+import { collectThreeMediaIds } from "../three/threeMedia";
 import { resolvePreviewLayers } from "../compositor/resolvePreviewClip";
 import { evaluateFilterStrength } from "../engine/animatable";
 import { resolveFrameMode } from "../engine/speedRemap";
@@ -38,6 +39,11 @@ export function stickerAssetId(
 }
 
 export function mimeForAsset(asset: MediaAssetRef): string | undefined {
+  if (asset.kind === "model") {
+    const lower = asset.path.toLowerCase();
+    if (lower.endsWith(".gltf")) return "model/gltf+json";
+    return "model/gltf-binary";
+  }
   if (asset.kind === "image") {
     const lower = asset.path.toLowerCase();
     if (lower.endsWith(".png")) return "image/png";
@@ -246,6 +252,25 @@ export async function buildSeekLayersAtTime(
       continue;
     }
 
+    if (l.kind === "three" && l.clip.three) {
+      seekLayers.push({
+        sourceMs: 0,
+        transform: l.resolvedTransform,
+        transform3d: l.resolvedTransform3d,
+        blendMode: l.clip.blendMode,
+        opacity: l.resolvedOpacity,
+        placement: "native",
+        localMs: l.localMs,
+        clipDurationMs: l.clip.durationMs,
+        three: {
+          params: l.clip.three,
+          localMs: l.localMs,
+          durationMs: l.clip.durationMs,
+        },
+      });
+      continue;
+    }
+
     if (l.kind === "sticker" && l.stickerId) {
       seekLayers.push({
         assetId: stickerAssetId(l.stickerId, l.clip.stickerStyle),
@@ -356,7 +381,7 @@ export async function buildSeekLayersAtTime(
 
 export type ExportAssetNeed = {
   assetId: string;
-  kind: "video" | "image";
+  kind: "video" | "image" | "model";
   /** Absolute or project-relative stored path for masters */
   source: "media" | "sticker";
   mediaId?: string;
@@ -398,6 +423,28 @@ export async function collectExportAssets(
             source: "media",
             mediaId: asset.id,
           });
+        }
+      }
+      if (clip.kind === "three" && clip.three) {
+        for (const mediaId of collectThreeMediaIds(
+          clip.three.code,
+          clip.three.params,
+        )) {
+          if (needs.has(mediaId)) continue;
+          const asset = project.mediaIndex.find((m) => m.id === mediaId);
+          if (!asset) continue;
+          if (
+            asset.kind === "video" ||
+            asset.kind === "image" ||
+            asset.kind === "model"
+          ) {
+            needs.set(asset.id, {
+              assetId: asset.id,
+              kind: asset.kind === "model" ? "model" : asset.kind,
+              source: "media",
+              mediaId: asset.id,
+            });
+          }
         }
       }
       if (clip.kind === "canvas" && clip.canvas) {

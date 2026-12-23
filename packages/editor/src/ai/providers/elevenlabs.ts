@@ -28,12 +28,55 @@ export type ElevenLabsTranscriptResult = {
   languageCode?: string;
 };
 
+/** ElevenLabs TTS voice_settings (style exaggeration drives expressiveness). */
+export type ElevenLabsVoiceSettings = {
+  /** 0–1; lower = more varied / emotional delivery. */
+  stability?: number;
+  /** 0–1; higher = closer to the voice sample. */
+  similarity_boost?: number;
+  /** 0–1 style exaggeration — 0 is flat; ~0.15–0.4 sounds alive. */
+  style?: number;
+  use_speaker_boost?: boolean;
+};
+
 export type GenerateSpeechOpts = {
   apiKey: string;
   voiceId: string;
   text: string;
+  /** When omitted, uses expressive defaults (not flat zeros). */
+  voiceSettings?: ElevenLabsVoiceSettings;
   signal?: AbortSignal;
 };
+
+/** Sensible non-flat defaults — previous code sent no voice_settings (style≈0). */
+export const DEFAULT_VOICE_SETTINGS: Required<ElevenLabsVoiceSettings> = {
+  stability: 0.45,
+  similarity_boost: 0.75,
+  style: 0.2,
+  use_speaker_boost: true,
+};
+
+export function normalizeVoiceSettings(
+  partial?: ElevenLabsVoiceSettings | null,
+): Required<ElevenLabsVoiceSettings> {
+  const clamp01 = (n: unknown, fallback: number) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return fallback;
+    return Math.max(0, Math.min(1, v));
+  };
+  return {
+    stability: clamp01(partial?.stability, DEFAULT_VOICE_SETTINGS.stability),
+    similarity_boost: clamp01(
+      partial?.similarity_boost,
+      DEFAULT_VOICE_SETTINGS.similarity_boost,
+    ),
+    style: clamp01(partial?.style, DEFAULT_VOICE_SETTINGS.style),
+    use_speaker_boost:
+      partial?.use_speaker_boost === false
+        ? false
+        : DEFAULT_VOICE_SETTINGS.use_speaker_boost,
+  };
+}
 
 export type GenerateSoundEffectOpts = {
   apiKey: string;
@@ -106,6 +149,7 @@ export async function generateSpeech(
     throw new Error("Speech text is required");
   }
 
+  const voice_settings = normalizeVoiceSettings(opts.voiceSettings);
   const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${ELEVENLABS_OUTPUT_FORMAT}`;
 
   const res = await fetch(url, {
@@ -117,6 +161,7 @@ export async function generateSpeech(
     body: JSON.stringify({
       text,
       model_id: ELEVENLABS_TTS_MODEL,
+      voice_settings,
     }),
     signal: opts.signal,
   });

@@ -43,6 +43,32 @@ export type ImportProgress = {
   stage: string;
 };
 
+async function finalizeModelImport(args: {
+  assetId: string;
+  name: string;
+  storedPath: string;
+  onProgress?: (info: ImportProgress) => void;
+}): Promise<MediaAssetRef> {
+  const { assetId, name, storedPath, onProgress } = args;
+  const { patchMediaAsset } = getEditorStore();
+  onProgress?.({ assetId, progress: 1, stage: "probe" });
+  const ready: MediaAssetRef = {
+    id: assetId,
+    kind: "model",
+    name,
+    path: storedPath,
+    durationMs: 0,
+    hasAudio: false,
+    importStatus: "ready",
+    importError: undefined,
+  };
+  patchMediaAsset(assetId, ready);
+  await flushProject();
+  return (
+    getEditorStore().project.mediaIndex.find((m) => m.id === assetId) ?? ready
+  );
+}
+
 async function processAndAttachDerivatives(args: {
   assetId: string;
   name: string;
@@ -53,6 +79,13 @@ async function processAndAttachDerivatives(args: {
   const { assetId, name, storedPath, projectPath, onProgress } = args;
   const bridge = requireBridge();
   const { patchMediaAsset } = getEditorStore();
+
+  if (
+    guessKindFromExt(name) === "model" ||
+    guessKindFromExt(storedPath) === "model"
+  ) {
+    return finalizeModelImport({ assetId, name, storedPath, onProgress });
+  }
 
   try {
     const absSource = resolveMediaAbsolutePath({

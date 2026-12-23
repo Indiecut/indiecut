@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { collectCanvasImageMediaIds } from "../canvas/canvasImageMedia";
+import { collectThreeMediaIds } from "../three/threeMedia";
 import {
   resolveAudibleClips,
   resolvePreviewLayers,
@@ -68,6 +69,11 @@ function mimeForAsset(asset: MediaAssetRef): string | undefined {
     if (lower.endsWith(".webp")) return "image/webp";
     if (lower.endsWith(".gif")) return "image/gif";
     return "image/jpeg";
+  }
+  if (asset.kind === "model") {
+    return asset.path.toLowerCase().endsWith(".gltf")
+      ? "model/gltf+json"
+      : "model/gltf-binary";
   }
   return "video/mp4";
 }
@@ -367,7 +373,13 @@ export function usePreviewController(canvasHostRef: {
           if (!projectPath) return;
           const asset = mediaIndex.find((m) => m.id === mediaId);
           if (!asset || asset.importStatus === "processing") return;
-          if (asset.kind !== "video" && asset.kind !== "image") return;
+          if (
+            asset.kind !== "video" &&
+            asset.kind !== "image" &&
+            asset.kind !== "model"
+          ) {
+            return;
+          }
           const preferMaster = mediaNeedsMaster.has(mediaId);
           const sourceKey = preferMaster ? "master" : "proxy";
           const prevSource = loadedAssetSourceRef.current.get(asset.id);
@@ -382,7 +394,12 @@ export function usePreviewController(canvasHostRef: {
           if (gen !== loadGenRef.current) return;
           await loadPreviewAsset({
             assetId: asset.id,
-            kind: asset.kind === "image" ? "image" : "video",
+            kind:
+              asset.kind === "image"
+                ? "image"
+                : asset.kind === "model"
+                  ? "model"
+                  : "video",
             buffer,
             mimeHint: mimeForAsset(asset),
           });
@@ -446,6 +463,17 @@ export function usePreviewController(canvasHostRef: {
             for (const mediaId of collectCanvasImageMediaIds(
               layer.clip.canvas.code,
               layer.clip.canvas.params,
+            )) {
+              await ensureMediaLoaded(mediaId);
+              if (gen !== loadGenRef.current) return;
+            }
+            continue;
+          }
+
+          if (layer.kind === "three" && layer.clip.three) {
+            for (const mediaId of collectThreeMediaIds(
+              layer.clip.three.code,
+              layer.clip.three.params,
             )) {
               await ensureMediaLoaded(mediaId);
               if (gen !== loadGenRef.current) return;
@@ -573,6 +601,24 @@ export function usePreviewController(canvasHostRef: {
             });
             continue;
           }
+          if (l.kind === "three" && l.clip.three) {
+            seekLayers.push({
+              sourceMs: 0,
+              transform: l.resolvedTransform,
+              transform3d: l.resolvedTransform3d,
+              blendMode: l.clip.blendMode ?? "normal",
+              opacity: l.resolvedOpacity ?? 1,
+              placement: "native",
+              localMs: l.localMs,
+              clipDurationMs: l.clip.durationMs,
+              three: {
+                params: l.clip.three,
+                localMs: l.localMs,
+                durationMs: l.clip.durationMs,
+              },
+            });
+            continue;
+          }
           if (l.kind === "sticker" && l.stickerId) {
             const assetId = stickerAssetId(l.stickerId, l.clip.stickerStyle);
             if (!isPreviewAssetLoaded(assetId)) {
@@ -691,6 +737,8 @@ export function usePreviewController(canvasHostRef: {
           force:
             !isScrubbing ||
             seekLayers.some((l) => l.assetId?.startsWith("sticker:")),
+          // Live motion uses a cheaper Three.js plate; paused stills stay sharp.
+          threeQuality: isPlaying || isScrubbing ? "draft" : "high",
         });
       } catch (err) {
         console.error("Preview seek failed", err);

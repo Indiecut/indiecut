@@ -76,7 +76,8 @@ export function isSharedVisualTrack(type: TrackType): boolean {
     type === "overlay" ||
     type === "text" ||
     type === "sticker" ||
-    type === "canvas"
+    type === "canvas" ||
+    type === "three"
   );
 }
 
@@ -87,7 +88,8 @@ export function isSharedVisualClipKind(kind: Clip["kind"]): boolean {
     kind === "image" ||
     kind === "text" ||
     kind === "sticker" ||
-    kind === "canvas"
+    kind === "canvas" ||
+    kind === "three"
   );
 }
 
@@ -105,6 +107,7 @@ export function trackAcceptsClipKind(
   if (clipKind === "text") return trackType === "text";
   if (clipKind === "sticker") return trackType === "sticker";
   if (clipKind === "canvas") return trackType === "canvas";
+  if (clipKind === "three") return trackType === "three";
   if (clipKind === "caption") return trackType === "caption";
   if (clipKind === "effect") return trackType === "effect";
   if (clipKind === "filter") return trackType === "filter";
@@ -119,6 +122,7 @@ export function creatableTypeForClipKind(
   if (kind === "text") return "text";
   if (kind === "sticker") return "sticker";
   if (kind === "canvas") return "canvas";
+  if (kind === "three") return "three";
   if (kind === "caption") return "caption";
   if (kind === "effect") return "effect";
   if (kind === "filter") return "filter";
@@ -227,6 +231,19 @@ function insertTrackByType(tracks: Track[], created: Track): Track[] {
   }
   if (type === "filter") {
     const after = new Set(["caption", "text", "sticker", "canvas", "effect"]);
+    let idx = 0;
+    while (idx < tracks.length && after.has(tracks[idx]!.type)) idx++;
+    return [...tracks.slice(0, idx), created, ...tracks.slice(idx)];
+  }
+  if (type === "three") {
+    const after = new Set([
+      "caption",
+      "text",
+      "sticker",
+      "canvas",
+      "effect",
+      "filter",
+    ]);
     let idx = 0;
     while (idx < tracks.length && after.has(tracks[idx]!.type)) idx++;
     return [...tracks.slice(0, idx), created, ...tracks.slice(idx)];
@@ -488,6 +505,7 @@ export function appendTrack(
     | "caption"
     | "sticker"
     | "canvas"
+    | "three"
     | "effect"
     | "filter",
 ): Track[] {
@@ -497,6 +515,7 @@ export function appendTrack(
     type === "text" ||
     type === "sticker" ||
     type === "canvas" ||
+    type === "three" ||
     type === "effect" ||
     type === "filter" ||
     type === "overlay"
@@ -939,6 +958,7 @@ export function isFreelyResizableClip(kind: Clip["kind"]): boolean {
     kind === "caption" ||
     kind === "sticker" ||
     kind === "canvas" ||
+    kind === "three" ||
     kind === "effect" ||
     kind === "filter" ||
     kind === "image"

@@ -21,7 +21,7 @@ Built with Electron, React, and Vite, this open-source CapCut substitute is an *
 **Website:** [indiecut.io](https://indiecut.io)  
 **Discord:** [discord.gg/fMKJqPsBan](https://discord.gg/fMKJqPsBan)  
 **Source:** [github.com/Indiecut/indiecut](https://github.com/Indiecut/indiecut)  
-**Version:** 1.2.1  
+**Version:** 1.2.2  
 **License:** [MIT](LICENSE)
 
 ## Why Use IndieCut?
@@ -132,7 +132,7 @@ The output ends up in `apps/web/dist`; use your preferred static host to serve t
 **Ship a release**
 
 1. When necessary, raise the `"version"` in the root and workspace `package.json` files
-2. Commit, then tag: `git tag v1.2.1 && git push origin v1.2.1`
+2. Commit, then tag: `git tag v1.2.2 && git push origin v1.2.2`
 3. Installers for Mac and Windows are created by the [Release](.github/workflows/release.yml) workflow and published on that tag
 
 **Build locally**

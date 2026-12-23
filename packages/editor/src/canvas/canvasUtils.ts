@@ -3,6 +3,8 @@
  * procedural canvas overlay as `utils`.
  */
 
+import { findFontFamily } from "../fonts/families";
+
 export type CanvasImageSourceLike = CanvasImageSource;
 
 export type CanvasRenderUtils = {
@@ -29,12 +31,40 @@ export type CanvasRenderUtils = {
    * Returns null when the asset is missing / not yet loaded.
    */
   getImage: (mediaId: string) => CanvasImageSourceLike | null;
+  /**
+   * CSS `ctx.font` string using a bundled editor face (Inter, Montserrat, …)
+   * or a raw family name. Host loads those faces in preview/export workers.
+   */
+  font: (family: string, weight: number | string, sizePx: number) => string;
+  /**
+   * Stroke a polyline (or array of [x,y] / {x,y}) from 0–1 progress.
+   * Use for self-drawing lines instead of measuring path length by hand.
+   */
+  strokeDraw: (
+    ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
+    pathOrPoints: unknown,
+    progress: number,
+  ) => void;
   /** Seconds since clip start. */
   localT: number;
   /** 0..1 progress through clip. */
   progress: number;
   /** 0..1 auto fade-in/out near clip edges. */
   fade: number;
+  /**
+   * Register an isolated canvas block. Factory receives resolved dep APIs.
+   * Call from blocked programs; legacy bodies can ignore this.
+   */
+  block: (
+    id: string,
+    deps: string[],
+    factory: (...deps: unknown[]) => unknown,
+  ) => void;
+  /**
+   * Resolve blocks and draw those that export `draw()` (or are functions),
+   * in the given order. Layout-only blocks resolve without drawing.
+   */
+  run: (order?: string[]) => void;
 };
 
 export function createCanvasUtils(base: {
@@ -62,6 +92,28 @@ export function createCanvasUtils(base: {
     const c = rand(xi + (yi + 1) * 57);
     const d = rand(xi + 1 + (yi + 1) * 57);
     return lerp(lerp(a, b, u), lerp(c, d, u), v);
+  };
+
+  type BlockEntry = {
+    deps: string[];
+    factory: (...deps: unknown[]) => unknown;
+    api: unknown;
+    ready: boolean;
+  };
+  const blocks = new Map<string, BlockEntry>();
+
+  const resolveBlock = (id: string, stack: string[]): unknown => {
+    const entry = blocks.get(id);
+    if (!entry) throw new Error(`Missing canvas block: ${id}`);
+    if (entry.ready) return entry.api;
+    if (stack.includes(id)) {
+      throw new Error(`Circular canvas block dep: ${[...stack, id].join(" → ")}`);
+    }
+    const nextStack = [...stack, id];
+    const depApis = entry.deps.map((dep) => resolveBlock(dep, nextStack));
+    entry.api = entry.factory(...depApis);
+    entry.ready = true;
+    return entry.api;
   };
 
   return {
@@ -122,10 +174,103 @@ export function createCanvasUtils(base: {
       if (!id || !base.images) return null;
       return base.images.get(id) ?? null;
     },
+    font(family, weight, sizePx) {
+      const size = Number.isFinite(sizePx) ? Math.max(1, sizePx) : 16;
+      const w =
+        typeof weight === "number" || typeof weight === "string" ? weight : 400;
+      const entry = findFontFamily(family);
+      const stack = entry?.stack ?? (family || "sans-serif");
+      return `${w} ${size}px ${stack}`;
+    },
+    strokeDraw(ctx, pathOrPoints, progress) {
+      const t = clamp(Number(progress) || 0, 0, 1);
+      const pts = canvasPoints(pathOrPoints);
+      if (!pts || pts.length < 2) return;
+      let total = 0;
+      const lens: number[] = [];
+      for (let i = 1; i < pts.length; i++) {
+        const len = Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+        lens.push(len);
+        total += len;
+      }
+      let remain = total * t;
+      ctx.beginPath();
+      ctx.moveTo(pts[0]![0], pts[0]![1]);
+      for (let i = 0; i < lens.length; i++) {
+        if (remain <= 0) break;
+        const len = lens[i]!;
+        const a = pts[i]!;
+        const b = pts[i + 1]!;
+        if (remain >= len) {
+          ctx.lineTo(b[0], b[1]);
+          remain -= len;
+        } else {
+          const u = remain / Math.max(len, 1e-6);
+          ctx.lineTo(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u);
+          remain = 0;
+        }
+      }
+      ctx.stroke();
+    },
     localT: base.localT,
     progress: base.progress,
     fade: base.fade,
+    block(id, deps, factory) {
+      if (!id || typeof id !== "string") {
+        throw new Error("canvas block id is required");
+      }
+      if (typeof factory !== "function") {
+        throw new Error(`canvas block ${id} factory must be a function`);
+      }
+      if (blocks.has(id)) {
+        throw new Error(`Duplicate canvas block: ${id}`);
+      }
+      blocks.set(id, {
+        deps: Array.isArray(deps) ? deps.map(String) : [],
+        factory,
+        api: null,
+        ready: false,
+      });
+    },
+    run(order) {
+      const ids =
+        Array.isArray(order) && order.length > 0
+          ? order.map(String)
+          : [...blocks.keys()];
+      for (const id of ids) {
+        const api = resolveBlock(id, []);
+        if (typeof api === "function") {
+          (api as () => void)();
+          continue;
+        }
+        if (
+          api &&
+          typeof api === "object" &&
+          typeof (api as { draw?: unknown }).draw === "function"
+        ) {
+          (api as { draw: () => void }).draw();
+        }
+      }
+    },
   };
+}
+
+function canvasPoints(
+  pathOrPoints: unknown,
+): Array<[number, number]> | null {
+  if (!Array.isArray(pathOrPoints) || pathOrPoints.length === 0) return null;
+  const out: Array<[number, number]> = [];
+  for (const item of pathOrPoints) {
+    if (Array.isArray(item) && item.length >= 2) {
+      out.push([Number(item[0]) || 0, Number(item[1]) || 0]);
+      continue;
+    }
+    if (item && typeof item === "object" && "x" in item && "y" in item) {
+      const p = item as { x: unknown; y: unknown };
+      out.push([Number(p.x) || 0, Number(p.y) || 0]);
+    }
+  }
+  return out.length > 0 ? out : null;
 }
 
 export function clipFade(

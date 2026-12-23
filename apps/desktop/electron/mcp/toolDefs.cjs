@@ -37,7 +37,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "inspect",
     description:
-      "START HERE: read live editor state (selection, project, skim, track, clip, playhead, transitions, filters, effects, media). Project includes canvas/safeZone plus open project tasks and doneCount. Media and clips include open note tasks and doneCount when present. Times are milliseconds.",
+      "START HERE: read live editor state. kind=timeline returns compact clip boundaries. kind=audioMix returns overlaps, fades, and mix peaks. Times are milliseconds.",
     inputSchema: {
       type: "object",
       properties: {
@@ -49,7 +49,10 @@ const PROTOCOL_TOOLS = [
             "project",
             "playhead",
             "skim",
+            "timeline",
+            "tracks",
             "track",
+            "audioMix",
             "transitions",
             "filters",
             "effects",
@@ -60,8 +63,14 @@ const PROTOCOL_TOOLS = [
         trackId: { type: "string" },
         centerMs: { type: "number" },
         windowMs: { type: "number" },
+        startMs: { type: "number" },
+        endMs: { type: "number" },
         cueOffset: { type: "number" },
         cueLimit: { type: "number" },
+        canvasBlock: { type: "string" },
+        includeCanvasCode: { type: "boolean" },
+        threeBlock: { type: "string" },
+        includeThreeCode: { type: "boolean" },
       },
       additionalProperties: false,
     },
@@ -92,9 +101,22 @@ const PROTOCOL_TOOLS = [
     },
   },
   {
+    name: "import_media",
+    description:
+      "Import local image, video, audio, or glb/gltf files into the project media library. Pass path or paths (max 16). Returns mediaId(s). Does not place clips — use timeline_edit insertMedia after import. Download http(s) URLs to a local file first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        paths: { type: "array", items: { type: "string" } },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "document_patch",
     description:
-      "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, track, or media. Media notes: target=media, mediaId, path=notes. Project tasks: target=project, path=notes. Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
+      "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, track, or media. Canvas: canvas.params.*, canvas.block.<id> { code, expectedHash }, canvas.blockOrder. Media notes: target=media, mediaId, path=notes. Project tasks: target=project, path=notes. Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
     inputSchema: {
       type: "object",
       properties: {
@@ -129,15 +151,22 @@ const PROTOCOL_TOOLS = [
             required: ["op"],
           },
         },
+        opsJson: {
+          type: "string",
+          description: "Same as ops, as a JSON array string.",
+        },
+        opsFile: {
+          type: "string",
+          description: "Path to a JSON file with an ops array, or { ops: [...] }.",
+        },
       },
-      required: ["ops"],
       additionalProperties: false,
     },
   },
   {
     name: "timeline_edit",
     description:
-      "Structural timeline ops via action= or ops[] batch: move, trim, split, delete, insertText/Sticker/Media/Canvas, duplicateClip, deleteTrack, addTrack, reorderTrack. collision: none|ripple|spill; snap opt-in. insertMedia supports audio + loopCount. insertCanvas uses canvasAssetId or code; invent new overlays with skill_run canvas.generate.",
+      "Structural timeline ops via action=, ops[], opsJson, or opsFile: move, trim, split, delete, insertText/Sticker/Media/Canvas/Three, duplicateClip, deleteTrack, addTrack, reorderTrack. collision: none|ripple|spill; snap opt-in. insertMedia supports audio + loopCount. insertCanvas uses canvasAssetId or code; invent new overlays with skill_run canvas.generate. insertThree places a blocked Three.js program (code or threeAssetId; background transparent|studio).",
     inputSchema: {
       type: "object",
       properties: {
@@ -152,6 +181,7 @@ const PROTOCOL_TOOLS = [
             "insertSticker",
             "insertMedia",
             "insertCanvas",
+            "insertThree",
             "duplicateClip",
             "deleteTrack",
             "addTrack",
@@ -159,6 +189,8 @@ const PROTOCOL_TOOLS = [
           ],
         },
         ops: { type: "array", items: { type: "object" } },
+        opsJson: { type: "string" },
+        opsFile: { type: "string" },
         collision: {
           type: "string",
           enum: ["none", "ripple", "spill"],
@@ -186,6 +218,11 @@ const PROTOCOL_TOOLS = [
           description:
             "insertCanvas: reuse a generated overlay from the media bin",
         },
+        threeAssetId: {
+          type: "string",
+          description: "insertThree: reuse a Three.js program from the media bin",
+        },
+        background: { type: "string" },
         presetId: { type: "string" },
         code: { type: "string" },
         name: { type: "string" },
@@ -216,7 +253,7 @@ const PROTOCOL_TOOLS = [
   {
     name: "skill_run",
     description:
-      "Run a skill: image.generate (asSticker:true → host bakes transparent PNG stickers/infographics), image.generateStickerPack (items[] → split + bake transparent PNGs into media; place later with insertMedia), image.editFrame, voice.generate (optional voiceId; word timestamps by default; transcript saved on media; no auto captions), sfx.generate, captions.auto, canvas.generate, canvas.remix when those keys are configured; media.notes.* and project.notes.* are always available. notes.read status defaults to pending; pass completed or all for finished tasks. Follow open note tasks only, then mark them done. Sticker requests use image.generate asSticker or image.generateStickerPack. Check capabilities_list domain/skill first.",
+      "Run a skill: image.generate (asSticker:true → host bakes transparent PNG stickers/infographics), image.generateStickerPack (items[] → split + bake transparent PNGs into media; place later with insertMedia), image.editFrame, voice.generate (pass emotion or voiceSettings.style; optional voiceId; word timestamps by default; transcript saved on media; no auto captions), sfx.generate, captions.auto, canvas.generate, canvas.remix when those keys are configured; media.notes.* and project.notes.* are always available. notes.read status defaults to pending; pass completed or all for finished tasks. Follow open note tasks only, then mark them done. Sticker requests use image.generate asSticker or image.generateStickerPack. Check capabilities_list domain/skill first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -253,6 +290,15 @@ const PROTOCOL_TOOLS = [
           type: "string",
           description:
             "Optional ElevenLabs voice id for voice.generate; omit to use Settings → AI default",
+        },
+        emotion: {
+          type: "string",
+          description:
+            "voice.generate: happy|excited|surprised|sad|concerned|angry|serious|neutral.",
+        },
+        voiceSettings: {
+          type: "object",
+          description: "voice.generate: ElevenLabs voice_settings.",
         },
         asSticker: {
           type: "boolean",
@@ -331,6 +377,23 @@ const VISION_TOOLS = [
         quality: { type: "number" },
       },
       required: ["startMs", "endMs"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "render_preview",
+    description:
+      "VERIFY timing, audio mix, and picture together: compact audioMix peaks/overlaps, a 4-frame storyboard, and optional draft 720P encode when encode:true. Pass startMs/endMs to check a range. Default is fast (no encode).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        startMs: { type: "number" },
+        endMs: { type: "number" },
+        encode: {
+          type: "boolean",
+          description: "When true, write a draft MP4 under app support /mcp-preview.",
+        },
+      },
       additionalProperties: false,
     },
   },

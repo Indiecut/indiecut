@@ -180,7 +180,7 @@ export class ExportWorkerSession {
 
   async loadAsset(args: {
     assetId: string;
-    kind: "video" | "image";
+    kind: "video" | "image" | "model";
     buffer: ArrayBuffer;
     mimeHint?: string;
   }): Promise<void> {

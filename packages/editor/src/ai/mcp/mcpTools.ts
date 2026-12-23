@@ -5,6 +5,7 @@ import {
   executeCaptureFrameAt,
   executeCaptureStoryboard,
 } from "../tools/captureTools";
+import { executeRenderPreview } from "../tools/renderPreview";
 import {
   commitMutationBatch,
   createMutationBatch,
@@ -76,6 +77,23 @@ const CAPTURE_STORYBOARD_DEF: IndieCutMcpToolDef = {
   },
 };
 
+const RENDER_PREVIEW_DEF: IndieCutMcpToolDef = {
+  name: "render_preview",
+  description:
+    "VERIFY timing, audio mix, and picture together: compact audioMix peaks/overlaps, a 4-frame storyboard, and optional draft 720P encode when encode:true. Pass startMs/endMs to check a range. Default is fast (no encode).",
+  inputSchema: {
+    type: "object",
+    properties: {
+      startMs: { type: "number" },
+      endMs: { type: "number" },
+      encode: {
+        type: "boolean",
+        description: "When true, write a draft MP4 under app support /mcp-preview.",
+      },
+    },
+    additionalProperties: false,
+  },
+};
 
 export type McpContentBlock =
   | { type: "text"; text: string }
@@ -93,7 +111,7 @@ export function getMcpToolDefinitions(): IndieCutMcpToolDef[] {
     description: t.description,
     inputSchema: t.input_schema,
   }));
-  return [...protocol, CAPTURE_FRAME_DEF, CAPTURE_STORYBOARD_DEF];
+  return [...protocol, CAPTURE_FRAME_DEF, CAPTURE_STORYBOARD_DEF, RENDER_PREVIEW_DEF];
 }
 
 function toolResultToMcp(result: ToolResult): McpCallResult {
@@ -150,6 +168,9 @@ export async function dispatchMcpTool(
     }
     if (toolName === "capture_storyboard") {
       return toolResultToMcp(await executeCaptureStoryboard(args, signal));
+    }
+    if (toolName === "render_preview") {
+      return toolResultToMcp(await executeRenderPreview(args, signal));
     }
     const tools = mcpProtocolTools();
     const tool = tools.find((t) => t.name === toolName);

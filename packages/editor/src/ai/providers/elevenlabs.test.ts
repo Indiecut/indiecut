@@ -67,9 +67,17 @@ describe("generateSpeech", () => {
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           text: string;
           model_id: string;
+          voice_settings?: {
+            stability: number;
+            similarity_boost: number;
+            style: number;
+            use_speaker_boost: boolean;
+          };
         };
         assert.equal(body.text, "Welcome back");
         assert.equal(body.model_id, ELEVENLABS_TTS_MODEL);
+        assert.ok(body.voice_settings);
+        assert.equal(typeof body.voice_settings?.style, "number");
         return new Response(audioBytes, {
           status: 200,
           headers: { "Content-Type": "audio/mpeg" },

@@ -23,8 +23,18 @@ import {
   type TextPresetId,
 } from "../../media/addTextToTimeline";
 import { placeCanvasOnTracks } from "../../media/addCanvasToTimeline";
+import { placeThreeOnTracks } from "../../media/addThreeToTimeline";
+import { findThreeAsset, threeAssetFromParams } from "../../three/threeLibrary";
+import { threeBlockManifest } from "../../three/threeBlocks";
+import { validateThreeCode } from "../../three/compileThreeCode";
+import {
+  defaultThreeParams,
+  normalizeThreeParams,
+} from "../../three/threeProgram";
+import type { ThreeClipParams } from "../../project/types";
 import { placeMediaOnTracks } from "../../media/placeMediaOnTracks";
 import { canvasAssetFromParams, findCanvasAsset } from "../../canvas/canvasLibrary";
+import { canvasBlockManifest } from "../../canvas/canvasBlocks";
 import { defaultCanvasParams } from "../../canvas/compileCanvasCode";
 import { validateCanvasCode } from "../../canvas/canvasRasterClient";
 import type { CanvasClipParams, Clip, TextProps, Track } from "../../project/types";
@@ -44,7 +54,7 @@ import {
 } from "../tools/clipHelpers";
 import { markBatchDirty, type MutationBatch } from "../tools/mutationBatch";
 import type { ToolResult } from "../tools/types";
-import { hasOpsInput, resolveOpsInput } from "./opsInput";
+import { hasOpsInput, resolveOpsInputAsync } from "./opsInput";
 
 export type TimelineCollisionMode = "spill" | "ripple" | "none";
 
@@ -1059,6 +1069,146 @@ async function executeInsertCanvas(
       clipId: placed.clip.id,
       trackId: placed.trackId,
       canvasAssetId: libraryId,
+      canvas: canvasBlockManifest(canvas.code),
+    },
+  );
+}
+
+async function executeInsertThree(
+  input: Record<string, unknown>,
+  batch: MutationBatch,
+  options: TimelineEditOptions = DEFAULT_EDIT_OPTIONS,
+): Promise<ToolResult> {
+  if (
+    input.scene != null ||
+    (typeof input.sceneFile === "string" && input.sceneFile.trim()) ||
+    input.overrides != null ||
+    (typeof input.presetId === "string" && input.presetId.trim())
+  ) {
+    return {
+      ok: false,
+      summary:
+        "insertThree no longer accepts scene JSON, sceneFile, overrides, or presetId. Pass code or threeAssetId.",
+      data: { error: "legacy_three_json" },
+    };
+  }
+
+  const store = getEditorStore();
+  const threeAssetId =
+    typeof input.threeAssetId === "string" ? input.threeAssetId.trim() : "";
+  let three: ThreeClipParams | null = null;
+  let libraryId: string | undefined;
+  const blendMode: Clip["blendMode"] = "normal";
+
+  if (threeAssetId) {
+    const asset = findThreeAsset(store.project, threeAssetId);
+    if (!asset) {
+      return {
+        ok: false,
+        summary: `Unknown three asset: ${threeAssetId}`,
+        data: { error: "unknown_three_asset", threeAssetId },
+      };
+    }
+    three = normalizeThreeParams(asset.three);
+    libraryId = asset.id;
+  } else if (typeof input.code === "string" && input.code.trim()) {
+    const params = defaultThreeParams(
+      input.params && typeof input.params === "object"
+        ? (input.params as Partial<ThreeClipParams["params"]>)
+        : typeof input.background === "string"
+          ? {
+              background:
+                input.background === "studio" ? "studio" : "transparent",
+            }
+          : undefined,
+    );
+    const validated = await validateThreeCode(input.code, params);
+    if (!validated.ok) {
+      return {
+        ok: false,
+        summary: `Invalid Three.js code: ${validated.error}`,
+        data: { error: "invalid_three_code", message: validated.error },
+      };
+    }
+    three = normalizeThreeParams({
+      name: typeof input.name === "string" ? input.name.trim() : undefined,
+      code: input.code,
+      params,
+      runtimeError: null,
+    });
+  } else {
+    return {
+      ok: false,
+      summary: "insertThree requires code or threeAssetId",
+      data: { error: "insert_three_missing_code" },
+    };
+  }
+
+  if (!three) {
+    return {
+      ok: false,
+      summary: "insertThree requires code or threeAssetId",
+      data: { error: "insert_three_missing_code" },
+    };
+  }
+
+  if (typeof input.background === "string") {
+    three = {
+      ...three,
+      params: {
+        ...three.params,
+        background: input.background === "studio" ? "studio" : "transparent",
+      },
+    };
+  }
+  if (typeof input.name === "string" && input.name.trim()) {
+    three = { ...three, name: input.name.trim() };
+  }
+
+  if (!libraryId) {
+    const asset = threeAssetFromParams({
+      three,
+      durationMs:
+        typeof input.durationMs === "number" ? input.durationMs : undefined,
+      blendMode,
+    });
+    store.upsertThreeAsset(asset);
+    libraryId = asset.id;
+  }
+
+  const exactStart =
+    typeof input.startMs === "number" && Number.isFinite(input.startMs);
+  const placed = placeThreeOnTracks({
+    tracks: batch.tracks,
+    three,
+    blendMode,
+    threeAssetId: libraryId,
+    targetTrackId:
+      typeof input.trackId === "string" ? input.trackId : undefined,
+    startMs: exactStart ? (input.startMs as number) : undefined,
+    durationMs:
+      typeof input.durationMs === "number" ? input.durationMs : undefined,
+    exactStart,
+    playheadMs: store.project.playheadMs,
+    magnetEnabled: options.snap,
+    pxPerSec: store.timelinePxPerSec,
+  });
+  if (!placed) {
+    return {
+      ok: false,
+      summary: "Could not place Three.js program",
+      data: { error: "insert_three_failed" },
+    };
+  }
+  return applyTracks(
+    batch,
+    placed.tracks,
+    `Inserted three ${three.name ?? "program"}`,
+    {
+      clipId: placed.clip.id,
+      trackId: placed.trackId,
+      threeAssetId: libraryId,
+      three: threeBlockManifest(three.code),
     },
   );
 }
@@ -1273,6 +1423,8 @@ async function executeSingleTimelineAction(
       return executeInsertMedia(input, batch, options);
     case "insertCanvas":
       return executeInsertCanvas(input, batch, options);
+    case "insertThree":
+      return executeInsertThree(input, batch, options);
     case "addTrack":
       return executeTrackStructure({ ...input, action: "add" }, batch);
     case "reorderTrack":
@@ -1304,7 +1456,7 @@ export async function executeTimelineEdit(
     return executeSingleTimelineAction(input, batch, DEFAULT_EDIT_OPTIONS);
   }
 
-  const ops = resolveOpsInput(input);
+  const ops = await resolveOpsInputAsync(input);
   if (!Array.isArray(ops)) return ops;
   const defaults = parseEditOptions(input);
   if (isToolResult(defaults)) return defaults;

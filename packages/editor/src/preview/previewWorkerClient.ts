@@ -77,6 +77,7 @@ type PendingSeek = {
   layoutWidth: number;
   layoutHeight: number;
   force: boolean;
+  threeQuality: "draft" | "high";
 };
 
 let worker: Worker | null = null;
@@ -241,6 +242,7 @@ export function resizePreviewWorker(args: {
       layoutWidth: lastSeekArgs.layoutWidth,
       layoutHeight: lastSeekArgs.layoutHeight,
       force: true,
+      threeQuality: lastSeekArgs.threeQuality,
     });
   }
 }
@@ -336,6 +338,7 @@ export function clearPreviewStage(): void {
     layoutWidth: 1920,
     layoutHeight: 1080,
     force: true,
+    threeQuality: "high",
   };
   post({ type: "clear" });
 }
@@ -352,6 +355,7 @@ export function seekPreview(args: {
   layoutWidth: number;
   layoutHeight: number;
   force?: boolean;
+  threeQuality?: "draft" | "high";
 }): void {
   pendingSeek = {
     layers: args.layers,
@@ -359,6 +363,7 @@ export function seekPreview(args: {
     layoutWidth: args.layoutWidth,
     layoutHeight: args.layoutHeight,
     force: Boolean(args.force),
+    threeQuality: args.threeQuality === "high" ? "high" : "draft",
   };
 
   if (seekInFlight) {
@@ -408,6 +413,7 @@ function flushPendingSeek(force: boolean) {
     layoutWidth: next.layoutWidth,
     layoutHeight: next.layoutHeight,
     force: force || next.force,
+    threeQuality: next.threeQuality,
   });
 }
 
