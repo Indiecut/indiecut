@@ -22,6 +22,7 @@ redistributing IndieCut.
 | Component | Use in IndieCut | License |
 | --- | --- | --- |
 | [mediabunny](https://github.com/Vanilagy/mediabunny) | Media decode / mux | **MPL-2.0** (file-level copyleft — see package license) |
+| [Three.js](https://threejs.org/) | Three.js clip preview / export, GLB/glTF models | MIT |
 | [@huggingface/transformers](https://github.com/huggingface/transformers.js) | On-device caption / ML helpers | Apache-2.0 |
 | [ONNX Runtime Web](https://onnxruntime.ai/) (`onnxruntime-web`) | WASM inference runtime | MIT |
 | ORT WASM assets under `public/ort/` | Copied at install from `onnxruntime-web` / transformers (`scripts/copy-ort-assets.mjs`) | MIT (same as ONNX Runtime Web) |
