@@ -53,11 +53,13 @@ const VIDEO_EXTS = new Set([
   ".mkv",
   ".avi",
 ]);
+const MODEL_EXTS = new Set([".glb", ".gltf"]);
 
 export function guessKindFromExt(
   filePath: string,
-): "video" | "audio" | "image" | null {
+): "video" | "audio" | "image" | "model" | null {
   const ext = extensionOf(filePath);
+  if (MODEL_EXTS.has(ext)) return "model";
   if (GIF_EXTS.has(ext)) return "video";
   if (IMAGE_EXTS.has(ext)) return "image";
   if (AUDIO_EXTS.has(ext)) return "audio";

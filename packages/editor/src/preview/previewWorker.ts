@@ -50,6 +50,11 @@ import {
   resolveCanvasImageSourceMs,
 } from "../canvas/canvasLayerSource";
 import type { CanvasImageSourceLike } from "../canvas/canvasUtils";
+import {
+  threeLayerFingerprint,
+  threeLayerToSource,
+} from "../three/threeLayerSource";
+import { bindThreeSceneAssets } from "../three/threePreload";
 import { ensureTextFontsLoaded } from "../fonts/registry";
 import type { BlendMode, TextProps } from "../project/types";
 import type {
@@ -71,7 +76,12 @@ type ImageEntry = {
   bitmap: ImageBitmap;
 };
 
-type AssetEntry = VideoEntry | ImageEntry;
+type ModelEntry = {
+  kind: "model";
+  buffer: ArrayBuffer;
+};
+
+type AssetEntry = VideoEntry | ImageEntry | ModelEntry;
 
 let stage: OffscreenCanvas | null = null;
 let stageCtx: OffscreenCanvasRenderingContext2D | null = null;
@@ -112,6 +122,7 @@ let seekGeneration = 0;
 /** Fingerprint of last drawn layer set for skip. */
 let lastDrawKey = "";
 let lastTextLayouts: PreviewTextLayout[] = [];
+let threePreviewQuality: "draft" | "high" = "draft";
 
 /** Scratch canvas for frame blending. */
 let blendCanvas: OffscreenCanvas | null = null;
@@ -137,7 +148,7 @@ function clearStage() {
 async function disposeAsset(entry: AssetEntry) {
   if (entry.kind === "video") {
     await entry.input.dispose();
-  } else {
+  } else if (entry.kind === "image") {
     entry.bitmap.close();
   }
 }
@@ -212,7 +223,10 @@ async function handleLoad(msg: Extract<PreviewWorkerRequest, { type: "load" }>) 
   try {
     let loadedW: number | undefined;
     let loadedH: number | undefined;
-    if (msg.kind === "image") {
+    if (msg.kind === "model") {
+      if (!msg.buffer) throw new Error("Model load missing buffer");
+      assets.set(msg.assetId, { kind: "model", buffer: msg.buffer });
+    } else if (msg.kind === "image") {
       let bitmap: ImageBitmap;
       if (msg.bitmap) {
         bitmap = msg.bitmap;
@@ -318,6 +332,10 @@ function layerDrawKey(layer: PreviewSeekLayer, fps: number): string {
 
   if (layer.canvas) {
     return `canvas:${canvasLayerFingerprint(layer)}|${xf}|${x3}|${blend}|${opac}|${place}`;
+  }
+
+  if (layer.three) {
+    return `three:${threeLayerFingerprint(layer, threePreviewQuality)}|${xf}|${x3}|${blend}|${opac}|${place}`;
   }
 
   if (layer.text) {
@@ -697,6 +715,7 @@ async function resolveCanvasImages(
       map.set(mediaId, entry.bitmap);
       continue;
     }
+    if (entry.kind !== "video") continue;
     try {
       const timestampSec = Math.max(0, sourceMs / 1000);
       const wrapped = await entry.sink.getCanvas(timestampSec);
@@ -737,6 +756,7 @@ async function decodeMediaLayer(
     lastDrawKey = "";
     return null;
   }
+  if (entry.kind === "model") return null;
   if (entry.kind === "image") {
     const lut = await resolveLayerLut(layer);
     const animated = applyWholeLayerAnimation({
@@ -860,6 +880,7 @@ async function handleSeek(msg: Extract<PreviewWorkerRequest, { type: "seek" }>) 
   }
   const fps = Math.max(1, msg.fps || 30);
   const layers = msg.layers ?? [];
+  threePreviewQuality = msg.threeQuality === "high" ? "high" : "draft";
 
   if (layers.length === 0) {
     clearStage();
@@ -925,6 +946,28 @@ async function handleSeek(msg: Extract<PreviewWorkerRequest, { type: "seek" }>) 
           gen,
         );
         if (canvasLayer) composed.push(canvasLayer);
+        continue;
+      }
+
+      if (layer.three) {
+        await bindThreeSceneAssets({
+          params: layer.three.params,
+          getImage: (mediaId) => {
+            const entry = assets.get(mediaId);
+            return entry?.kind === "image" ? entry.bitmap : undefined;
+          },
+          getModelBuffer: (mediaId) => {
+            const entry = assets.get(mediaId);
+            return entry?.kind === "model" ? entry.buffer : undefined;
+          },
+        });
+        const threeLayer = threeLayerToSource(
+          layer,
+          layoutWidth,
+          layoutHeight,
+          threePreviewQuality,
+        );
+        if (threeLayer) composed.push(threeLayer);
         continue;
       }
 
@@ -1127,6 +1170,16 @@ async function handleSampleSourcePixel(
   let canvas: OffscreenCanvas | HTMLCanvasElement | ImageBitmap;
   let w: number;
   let h: number;
+
+  if (entry.kind === "model") {
+    post({
+      type: "failure",
+      assetId: msg.assetId,
+      requestId: msg.requestId,
+      error: "Cannot sample pixels from a 3D model",
+    });
+    return;
+  }
 
   if (entry.kind === "image") {
     canvas = entry.bitmap;

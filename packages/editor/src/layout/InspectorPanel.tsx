@@ -7,6 +7,7 @@ import {
 } from "../inspector/FxPanels";
 import { CaptionBasicPanel } from "../inspector/CaptionBasicPanel";
 import { CanvasClipPanel } from "../inspector/CanvasClipPanel";
+import { ThreeClipPanel } from "../inspector/ThreeClipPanel";
 import { StickerBasicPanel } from "../inspector/StickerBasicPanel";
 import { TextBasicPanel } from "../inspector/TextBasicPanel";
 import { VideoBasicPanel } from "../inspector/VideoBasicPanel";
@@ -16,7 +17,13 @@ import {
   parseMediaNoteTasks,
   type MediaNoteTask,
 } from "../media/mediaNotes";
-import type { CanvasAssetRef, Clip, MediaAssetRef, Track } from "../project/types";
+import type {
+  CanvasAssetRef,
+  Clip,
+  MediaAssetRef,
+  ThreeAssetRef,
+  Track,
+} from "../project/types";
 import { findClip, useEditorStore } from "../store/editorStore";
 import { findSticker, loadStickerManifest } from "../stickers/manifest";
 import "./InspectorPanel.css";
@@ -33,6 +40,7 @@ function kindLabel(kind: MediaAssetRef["kind"]): string {
   if (kind === "video") return "Video";
   if (kind === "audio") return "Audio";
   if (kind === "image") return "Image";
+  if (kind === "model") return "Model";
   return kind;
 }
 
@@ -145,6 +153,21 @@ export function InspectorPanel() {
       );
     }
 
+    if (clip.kind === "three") {
+      return (
+        <div className="inspector-panel">
+          <div className="inspector-panel__header">
+            <h2 className="inspector-panel__title">
+              {clip.three?.name?.trim() || "Three.js Program"}
+            </h2>
+          </div>
+          <div className="inspector-panel__body inspector-panel__body--flush">
+            <ThreeClipPanel clip={clip} track={track} />
+          </div>
+        </div>
+      );
+    }
+
     if (clip.kind === "canvas") {
       return (
         <div className="inspector-panel">
@@ -250,6 +273,14 @@ export function InspectorPanel() {
     return <CanvasAssetInspector asset={selectedCanvas} />;
   }
 
+  const selectedThree = selectedMediaId
+    ? ((project.threeIndex ?? []).find((c) => c.id === selectedMediaId) ?? null)
+    : null;
+
+  if (selectedThree) {
+    return <ThreeAssetInspector asset={selectedThree} />;
+  }
+
   const durationMs = timelineDurationMs(project.tracks);
   const resolutionLabel =
     RESOLUTION_LABELS[project.resolutionMode] ?? project.resolutionMode;
@@ -342,6 +373,35 @@ function CanvasAssetInspector({ asset }: { asset: CanvasAssetRef }) {
   );
 }
 
+function ThreeAssetInspector({ asset }: { asset: ThreeAssetRef }) {
+  return (
+    <div className="inspector-panel">
+      <div className="inspector-panel__header">
+        <h2 className="inspector-panel__title">{asset.name}</h2>
+      </div>
+      <div className="inspector-panel__body">
+        <dl className="inspector-panel__meta">
+          <div className="inspector-panel__row">
+            <dt>Type</dt>
+            <dd>Three.js</dd>
+          </div>
+          <div className="inspector-panel__row">
+            <dt>Duration</dt>
+            <dd>{formatMediaDuration(asset.durationMs)}</dd>
+          </div>
+          <div className="inspector-panel__row">
+            <dt>Background</dt>
+            <dd>{asset.three.params.background}</dd>
+          </div>
+        </dl>
+        <p className="inspector-panel__hint">
+          Double-click the item or drag it onto the timeline to add it.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function MediaAssetInspector({ media }: { media: MediaAssetRef }) {
   const resolution =
     media.width && media.height ? `${media.width}×${media.height}` : null;
@@ -357,7 +417,7 @@ function MediaAssetInspector({ media }: { media: MediaAssetRef }) {
             <dt>Type</dt>
             <dd>{kindLabel(media.kind)}</dd>
           </div>
-          {media.kind !== "image" && (
+          {media.kind !== "image" && media.kind !== "model" && (
             <div className="inspector-panel__row">
               <dt>Duration</dt>
               <dd>{formatMediaDuration(media.durationMs)}</dd>
@@ -375,7 +435,9 @@ function MediaAssetInspector({ media }: { media: MediaAssetRef }) {
               <dd>{media.codec}</dd>
             </div>
           )}
-          {media.kind !== "audio" && media.hasAudio != null && (
+          {media.kind !== "audio" &&
+            media.kind !== "model" &&
+            media.hasAudio != null && (
             <div className="inspector-panel__row">
               <dt>Audio</dt>
               <dd>{media.hasAudio ? "Yes" : "No"}</dd>
@@ -403,7 +465,9 @@ function MediaAssetInspector({ media }: { media: MediaAssetRef }) {
           }
         />
         <p className="inspector-panel__hint">
-          Double-click the item or drag it onto the timeline to add it.
+          {media.kind === "model"
+            ? "Models stay in the bin. Load them from a Three.js program with utils.getModel."
+            : "Double-click the item or drag it onto the timeline to add it."}
         </p>
       </div>
     </div>

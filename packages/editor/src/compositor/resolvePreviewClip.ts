@@ -37,6 +37,7 @@ function isVisualPreviewTrack(type: TrackType): boolean {
     type === "caption" ||
     type === "sticker" ||
     type === "canvas" ||
+    type === "three" ||
     type === "effect" ||
     type === "filter"
   );
@@ -177,6 +178,21 @@ export function resolvePreviewLayers(
             sourceMs: 0,
             localMs,
             canvas: clip.canvas,
+          },
+          clip,
+          localMs,
+        );
+        continue;
+      }
+
+      if (clip.kind === "three") {
+        if (!clip.three) continue;
+        picked = withResolvedVisual(
+          {
+            clip,
+            kind: "three",
+            sourceMs: 0,
+            localMs,
           },
           clip,
           localMs,

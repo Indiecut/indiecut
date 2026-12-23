@@ -10,6 +10,12 @@ import type { CanvasClipParams, Clip } from "../../project/types";
 import { findClip, getEditorStore } from "../../store/editorStore";
 import { validateCanvasCode } from "../../canvas/canvasRasterClient";
 import { defaultCanvasParams } from "../../canvas/compileCanvasCode";
+import {
+  applyCanvasBlockPatch,
+  canvasBlockManifest,
+  ensureBlockedCanvasCode,
+  inspectCanvasBlock,
+} from "../../canvas/canvasBlocks";
 import { markBatchDirty, type MutationBatch } from "./mutationBatch";
 import type { ToolResult } from "./types";
 
@@ -34,11 +40,19 @@ CRITICAL RULES FOR CODE:
 3. Positions/sizes/fonts must be responsive to w and h.
 4. Animations must be deterministic using t, utils.localT, utils.progress, utils.fade.
 5. Respect params: p.text, p.color, p.speed, p.intensity, p.scale. For media plates also set p.mediaId or p.mediaIds (comma-separated) when using utils.getImage.
-6. Available utils: clamp, lerp, easeOutCubic, easeInOutCubic, easeOutBack, rand(seed), noise(x,y), beat(t,bpm), hexToRgba(hex,a), roundRect(ctx,x,y,w,h,r), getImage(mediaId), localT, progress, fade.
+6. Available utils: clamp, lerp, easeOutCubic, easeInOutCubic, easeOutBack, rand(seed), noise(x,y), beat(t,bpm), hexToRgba(hex,a), roundRect(ctx,x,y,w,h,r), getImage(mediaId), font(family, weight, sizePx), strokeDraw(ctx, pathOrPoints, progress), block(id,deps,factory), run(order), localT, progress, fade.
 7. utils.getImage(mediaId) returns a CanvasImageSource or null — always null-check before ctx.drawImage. Prefer getImage(p.mediaId) after setting params, or getImage("media_…") literals. Optional p.mediaAtMs for video still time.
 8. Always ctx.save()/ctx.restore(). No Math.random, no fetch, no external URLs, no document/window.
 9. Multiply globalAlpha by utils.fade for clip edge fades.
-10. For remix: apply the user's change; keep unrelated drawing code intact.`;
+10. For remix: apply the user's change; keep unrelated drawing code intact.
+11. STRUCTURE: emit a blocked program, not one flat body. Each feature is:
+   /* @block id="layout" */
+   utils.block("layout", [], () => ({ pad: w * 0.04, barY: h * 0.08 }));
+   /* @endblock */
+   Draw blocks return { draw() { ... } }. End with utils.run(["layout","particles","hud"]) in back-to-front order.
+   Draw blocks ≤ 120 lines. Shared math/camera/prelude blocks (or any block with no draw()) ≤ 240 lines. Share layout through returned APIs, never by mutating another block's variables.
+   Host provides utils.block / utils.run — do not paste a registry or IIFE.
+12. For a block remix: return ONLY the replacement inner source for that one block in CODE (the utils.block(...) call). Do not resend other blocks.`;
 
 type CanvasJson = {
   name?: string;
@@ -79,15 +93,39 @@ async function callClaudeCanvasJson(args: {
   userPrompt: string;
   remixCode?: string;
   remixName?: string;
+  blockRemix?: {
+    blockId: string;
+    blockCode: string;
+    depSources: Array<{ id: string; source: string }>;
+  };
   signal?: AbortSignal;
 }): Promise<CanvasJson> {
-  let userText = `Create a stunning dynamic video overlay canvas for: "${args.userPrompt}"`;
-  if (args.remixCode) {
+  let userText = `Create a stunning dynamic video overlay canvas for: "${args.userPrompt}"
+
+Split the program into isolated utils.block units (layout, background, particles, hud, type, …), each ≤ 120 lines, then utils.run([...]) in draw order.`;
+  if (args.blockRemix) {
+    const deps = args.blockRemix.depSources
+      .map((d) => `DEP ${d.id}:\n${d.source}`)
+      .join("\n\n");
+    userText = `Remix ONE canvas block. User request: "${args.userPrompt}"
+
+Existing name: ${args.remixName ?? "overlay"}
+Block id: ${args.blockRemix.blockId}
+
+Return ONLY this block's replacement inner source (the utils.block("${args.blockRemix.blockId}", ...) call). Do not include other blocks or utils.run.
+
+Current block:
+${args.blockRemix.blockCode}
+
+${deps ? `Dependency APIs (read-only):\n${deps}` : "No dependencies."}`;
+  } else if (args.remixCode) {
     userText = `Remix this existing video overlay. User request: "${args.userPrompt}"
 
 Existing name: ${args.remixName ?? "overlay"}
 
-Existing CODE (preserve everything not related to the request):
+Keep a blocked structure (utils.block + utils.run). Preserve unrelated blocks.
+
+Existing CODE:
 ${args.remixCode}`;
   }
 
@@ -115,23 +153,56 @@ function mapBlendMode(raw: string | undefined): Clip["blendMode"] {
 
 async function synthesizeCanvasParams(
   prompt: string,
-  remix?: { code: string; name?: string },
+  remix?: {
+    code: string;
+    name?: string;
+    blockId?: string;
+  },
   signal?: AbortSignal,
 ): Promise<{ canvas: CanvasClipParams; blendMode: Clip["blendMode"] }> {
   if (!hasAnthropicKey()) {
     throw new Error("Anthropic is not configured");
   }
   const apiKey = getAiSecretsCached().anthropicKey?.trim() ?? "";
+  const blockedExisting = remix?.code
+    ? ensureBlockedCanvasCode(remix.code)
+    : "";
+  const blockView =
+    remix?.blockId && blockedExisting
+      ? inspectCanvasBlock(blockedExisting, remix.blockId)
+      : null;
+  if (remix?.blockId && blockView && !blockView.ok) {
+    throw new Error(blockView.error);
+  }
   const json = await callClaudeCanvasJson({
     apiKey,
     model: getChatModelId(),
     userPrompt: prompt,
-    remixCode: remix?.code,
+    remixCode: remix?.blockId ? undefined : blockedExisting || remix?.code,
     remixName: remix?.name,
+    blockRemix:
+      remix?.blockId && blockView && blockView.ok
+        ? {
+            blockId: remix.blockId,
+            blockCode: blockView.block.source,
+            depSources: blockView.depBlocks,
+          }
+        : undefined,
     signal,
   });
-  const code = typeof json.code === "string" ? json.code.trim() : "";
+  let code = typeof json.code === "string" ? json.code.trim() : "";
   if (!code) throw new Error("Claude returned empty code");
+
+  if (remix?.blockId && blockedExisting) {
+    const patched = applyCanvasBlockPatch(blockedExisting, {
+      blockId: remix.blockId,
+      code,
+    });
+    if (!patched.ok) throw new Error(patched.error);
+    code = patched.code;
+  } else {
+    code = ensureBlockedCanvasCode(code);
+  }
 
   const params = defaultCanvasParams({
     text: json.defaultText ?? "OVERLAY",
@@ -221,6 +292,7 @@ export async function executeCanvasGenerate(
         canvasAssetId: asset.id,
         name: canvas.name,
         category: canvas.category,
+        canvas: canvasBlockManifest(canvas.code),
       },
       mutated: true,
     };
@@ -260,6 +332,8 @@ export async function executeCanvasRemix(
       data: { error: "missing_clipId" },
     };
   }
+  const blockId =
+    typeof input.blockId === "string" ? input.blockId.trim() : "";
   const found = findClip(batch.tracks, clipId);
   if (!found || found.clip.kind !== "canvas" || !found.clip.canvas) {
     return {
@@ -275,6 +349,7 @@ export async function executeCanvasRemix(
       {
         code: found.clip.canvas.code,
         name: found.clip.canvas.name,
+        blockId: blockId || undefined,
       },
       signal,
     );
@@ -320,7 +395,12 @@ export async function executeCanvasRemix(
     return {
       ok: true,
       summary: `Remixed canvas overlay “${canvas.name}”`,
-      data: { clipId, name: canvas.name, category: canvas.category },
+      data: {
+        clipId,
+        name: canvas.name,
+        category: canvas.category,
+        canvas: canvasBlockManifest(nextClip.canvas!.code),
+      },
       mutated: true,
     };
   } catch (err) {

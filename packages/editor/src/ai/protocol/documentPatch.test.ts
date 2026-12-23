@@ -550,6 +550,82 @@ describe("document_patch", () => {
     assert.equal(canvas?.params.text, "ACQUIRE");
   });
 
+  it("patches one canvas block and keeps the rest", () => {
+    const code = `/* @block id="layout" */
+utils.block("layout", [], () => ({ pad: 8, barY: 12 }));
+/* @endblock */
+
+/* @block id="hud" */
+utils.block("hud", ["layout"], (layout) => ({
+  draw() {
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, layout.pad, layout.barY);
+  },
+}));
+/* @endblock */
+
+utils.run(["layout", "hud"]);
+`;
+    seed([
+      {
+        id: "canvas1",
+        type: "canvas",
+        locked: false,
+        hidden: false,
+        clips: [
+          {
+            id: "c1",
+            kind: "canvas",
+            startMs: 0,
+            durationMs: 4000,
+            inMs: 0,
+            outMs: 4000,
+            transform: defaultAnimatableTransform(),
+            canvas: {
+              name: "HUD",
+              category: "HUD",
+              code,
+              params: {
+                text: "LOCK",
+                color: "#22d3ee",
+                speed: 1,
+                intensity: 1,
+                scale: 1,
+              },
+              runtimeError: null,
+            },
+          },
+        ],
+      },
+    ]);
+    const batch = createMutationBatch();
+    const result = executeDocumentPatch(
+      {
+        ops: [
+          {
+            op: "set",
+            target: "clip",
+            clipId: "c1",
+            path: "canvas.block.hud",
+            value: {
+              code: `utils.block("hud", ["layout"], (layout) => ({
+  draw() {
+    ctx.fillStyle = p.color;
+    ctx.fillText("NEW", layout.pad, layout.barY);
+  },
+}));`,
+            },
+          },
+        ],
+      },
+      batch,
+    );
+    assert.equal(result.ok, true, result.summary);
+    const next = batch.tracks[0]!.clips[0]!.canvas?.code ?? "";
+    assert.match(next, /fillText\("NEW"/);
+    assert.match(next, /pad: 8/);
+  });
+
   it("writes media notes on a bin item", () => {
     seed([
       {

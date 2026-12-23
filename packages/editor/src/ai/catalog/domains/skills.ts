@@ -112,7 +112,7 @@ registerCapability({
   domain: "skill.voice",
   title: "Generate voiceover",
   summary:
-    "ElevenLabs TTS → import audio; word timestamps via STT (cached on media; alignWords default true; does not auto-create captions)",
+    "ElevenLabs TTS with emotion/voice_settings → import audio; word timestamps via STT (alignWords default true; does not auto-create captions)",
   verbs: ["skill"],
   targets: ["media", "timeline"],
   risk: "skill",
@@ -121,11 +121,33 @@ registerCapability({
     skill: z.literal("voice.generate"),
     text: z.string(),
     voiceId: z.string().optional(),
+    /** Soft emotion → expressive voice_settings (avoid flat defaults). */
+    emotion: z.string().optional(),
+    voiceSettings: z
+      .object({
+        stability: z.number().optional(),
+        similarity_boost: z.number().optional(),
+        style: z.number().optional(),
+        use_speaker_boost: z.boolean().optional(),
+      })
+      .optional(),
+    stability: z.number().optional(),
+    style: z.number().optional(),
     startMs: z.number().optional(),
     trackId: z.string().optional(),
     /** Run STT after TTS and persist words on the media (default true). */
     alignWords: z.boolean().optional(),
   }),
+  constraints: [
+    "Always pass emotion (happy|excited|surprised|sad|concerned|angry|serious|neutral) or voiceSettings.style (0.15–0.4) — omitting style made VO sound flat.",
+  ],
+  examples: [
+    {
+      skill: "voice.generate",
+      text: "Hey — it's really good to see you.",
+      emotion: "happy",
+    },
+  ],
 });
 
 registerCapability({
@@ -183,7 +205,7 @@ registerCapability({
   constraints: [
     "Use for HUDs, lower-thirds, kinetic graphics, glitch/VFX overlays — not full scene stills (use image.generate).",
     "Requires Anthropic API key in Settings → AI (same key as chat).",
-    "After place, tune via document_patch canvas.params.* or remix with canvas.remix.",
+    "After place, tune via document_patch canvas.params.* or canvas.block.<id>, or remix with canvas.remix.",
   ],
   examples: [
     {
@@ -207,9 +229,11 @@ registerCapability({
     skill: z.literal("canvas.remix"),
     prompt: z.string(),
     clipId: z.string(),
+    blockId: z.string().optional(),
   }),
   constraints: [
     "clipId must be an existing kind=canvas clip",
+    "Pass blockId to rewrite only that canvas block; omit blockId to remix the whole program.",
     "Requires Anthropic API key in Settings → AI (same key as chat).",
   ],
 });

@@ -2,12 +2,52 @@ import {
   wordsToSequenceAbsolute,
   type MediaTranscriptWord,
 } from "../../media/mediaTranscript";
-import { generateSpeech } from "../providers/elevenlabs";
+import {
+  generateSpeech,
+  normalizeVoiceSettings,
+  type ElevenLabsVoiceSettings,
+} from "../providers/elevenlabs";
+import { voiceSettingsForEmotion } from "./voiceEmotion";
 import { getAiSecretsCached } from "../secrets/aiSecrets";
 import { executeAudioAnalyze } from "./audioAnalyze";
 import { importGeneratedAudioOntoTracks } from "./importGeneratedAudio";
 import type { MutationBatch } from "./mutationBatch";
 import type { ToolResult } from "./types";
+
+function resolveVoiceSettings(
+  input: Record<string, unknown>,
+): ElevenLabsVoiceSettings {
+  const emotion =
+    typeof input.emotion === "string" ? input.emotion.trim() : "";
+  const fromEmotion = voiceSettingsForEmotion(emotion || null);
+
+  const raw =
+    input.voiceSettings && typeof input.voiceSettings === "object"
+      ? (input.voiceSettings as Record<string, unknown>)
+      : null;
+
+  const pick = (key: keyof ElevenLabsVoiceSettings, fallback: number) => {
+    if (typeof input[key] === "number" && Number.isFinite(input[key])) {
+      return input[key] as number;
+    }
+    if (raw && typeof raw[key] === "number" && Number.isFinite(raw[key])) {
+      return raw[key] as number;
+    }
+    return fallback;
+  };
+
+  return normalizeVoiceSettings({
+    stability: pick("stability", fromEmotion.stability),
+    similarity_boost: pick("similarity_boost", fromEmotion.similarity_boost),
+    style: pick("style", fromEmotion.style),
+    use_speaker_boost:
+      typeof input.use_speaker_boost === "boolean"
+        ? input.use_speaker_boost
+        : typeof raw?.use_speaker_boost === "boolean"
+          ? raw.use_speaker_boost
+          : fromEmotion.use_speaker_boost,
+  });
+}
 
 function parseTiming(input: Record<string, unknown>): {
   startMs?: number;
@@ -99,12 +139,16 @@ export async function executeVoiceGenerate(
 
   const timing = parseTiming(input);
   const alignWords = input.alignWords !== false;
+  const voiceSettings = resolveVoiceSettings(input);
+  const emotion =
+    typeof input.emotion === "string" ? input.emotion.trim() : undefined;
 
   try {
     const generated = await generateSpeech({
       apiKey,
       voiceId,
       text,
+      voiceSettings,
       signal,
     });
     const short = text.length > 48 ? `${text.slice(0, 45)}…` : text;
@@ -136,12 +180,13 @@ export async function executeVoiceGenerate(
       alignError = aligned.alignError;
     }
 
+    const moodHint = emotion ? ` (${emotion})` : "";
     const summary =
       words.length > 0
-        ? `Generated voiceover with ${words.length} word timestamp(s)`
+        ? `Generated voiceover${moodHint} with ${words.length} word timestamp(s)`
         : alignWords && alignError
-          ? `Generated voiceover (word align failed: ${alignError})`
-          : `Generated voiceover at playhead`;
+          ? `Generated voiceover${moodHint} (word align failed: ${alignError})`
+          : `Generated voiceover${moodHint} at playhead`;
     batch.tracks = imported.placed.tracks;
     batch.labels.push(summary);
     batch.dirty = true;
@@ -156,6 +201,8 @@ export async function executeVoiceGenerate(
         mediaId: imported.assetId,
         startMs: imported.placed.clip.startMs,
         durationMs: imported.placed.clip.durationMs,
+        emotion: emotion || undefined,
+        voiceSettings,
         /** Sequence-absolute word timings for timeline edits. */
         words,
         /** Media-local word timings (same as audio_analyze / saved transcript). */

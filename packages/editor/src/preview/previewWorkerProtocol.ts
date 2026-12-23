@@ -16,7 +16,7 @@ import type {
   TransitionParams,
 } from "../project/types";
 
-export type PreviewAssetKind = "video" | "image";
+export type PreviewAssetKind = "video" | "image" | "model";
 
 /** Clip-scoped or adjustment-layer filter with resolved LUT URL for the worker. */
 export type PreviewFilterLayer = {
@@ -80,6 +80,12 @@ export type PreviewSeekLayer = {
       intensity: number;
       scale: number;
     };
+  } | null;
+  /** Blocked Three.js program — worker runs rasterizeThreeOverlay. */
+  three?: {
+    params: import("../project/types").ThreeClipParams;
+    localMs: number;
+    durationMs: number;
   } | null;
   placement?: LayerPlacement | null;
   /**
@@ -184,6 +190,11 @@ export type PreviewWorkerSeek = {
   layoutHeight: number;
   /** When true, bypass draw-key skip (e.g. after a late asset load). */
   force?: boolean;
+  /**
+   * Three.js plate quality. Draft is cheaper while playing/scrubbing;
+   * high is used for paused stills. Export always uses high.
+   */
+  threeQuality?: "draft" | "high";
 };
 
 export type PreviewWorkerClear = {

@@ -16,6 +16,15 @@ import {
 } from "../../media/mediaNotes";
 import { findClip, getEditorStore } from "../../store/editorStore";
 import { loadTransitionManifest } from "../../transitions/manifest";
+import {
+  canvasBlockManifest,
+  inspectCanvasBlock,
+} from "../../canvas/canvasBlocks";
+import {
+  inspectThreeBlock,
+  threeBlockManifest,
+} from "../../three/threeBlocks";
+import { executeInspectAudioMix } from "../tools/inspectAudioMix";
 import type { ToolResult } from "../tools/types";
 
 type KeyframeLeaf = {
@@ -27,6 +36,27 @@ type KeyframeLeaf = {
     easingPresetId?: string;
   }>;
 };
+
+function summarizeTimelineClip(clip: Clip): Record<string, unknown> {
+  return {
+    id: clip.id,
+    kind: clip.kind,
+    startMs: clip.startMs,
+    durationMs: clip.durationMs,
+    inMs: clip.inMs,
+    outMs: clip.outMs,
+    mediaId: clip.mediaId,
+    threeAssetId: clip.threeAssetId,
+    canvasAssetId: clip.canvasAssetId,
+    audio: clip.audio
+      ? {
+          volumeDb: clip.audio.volumeDb?.staticValue ?? 0,
+          fadeInMs: clip.audio.fadeInMs ?? 0,
+          fadeOutMs: clip.audio.fadeOutMs ?? 0,
+        }
+      : undefined,
+  };
+}
 
 function animLeaf(
   path: string,
@@ -119,13 +149,61 @@ function pendingNoteFields(
   };
 }
 
+function summarizeThree(
+  three: NonNullable<Clip["three"]>,
+  opts?: {
+    forceFullThreeCode?: boolean;
+    threeBlock?: string;
+  },
+): Record<string, unknown> {
+  const code = three.code ?? "";
+  const manifest = threeBlockManifest(code);
+  const requested =
+    typeof opts?.threeBlock === "string" ? opts.threeBlock.trim() : "";
+  const blockView = requested ? inspectThreeBlock(code, requested) : null;
+  const showFullCode = Boolean(opts?.forceFullThreeCode);
+  return {
+    name: three.name,
+    params: three.params,
+    codeLength: code.length,
+    blocks: manifest.blocks,
+    blockOrder: manifest.blockOrder,
+    legacy: manifest.legacy,
+    maxBlockLines: manifest.maxBlockLines,
+    maxSharedBlockLines: manifest.maxSharedBlockLines,
+    ...(showFullCode ? { code } : {}),
+    ...(!showFullCode ? { codeOmitted: true } : {}),
+    ...(blockView
+      ? blockView.ok
+        ? {
+            block: {
+              id: blockView.block.id,
+              hash: blockView.block.hash,
+              deps: blockView.block.deps,
+              summary: blockView.block.summary,
+              source: blockView.block.source,
+            },
+            depBlocks: blockView.depBlocks,
+          }
+        : { blockError: blockView.error }
+      : {}),
+    runtimeError: three.runtimeError ?? null,
+  };
+}
+
 function sanitizeClip(
   clip: Clip,
   opts?: {
     cueOffset?: number;
     cueLimit?: number;
-    /** Include full canvas program (clip/selection inspect). Skim keeps length only. */
+    /** Include full canvas program for legacy bodies. Skim keeps length only. */
     includeCanvasCode?: boolean;
+    /** Force the full blocked program even when a manifest is available. */
+    forceFullCanvasCode?: boolean;
+    /** Return one canvas block plus its dependency sources. */
+    canvasBlock?: string;
+    forceFullThreeCode?: boolean;
+    threeBlock?: string;
     mediaNotes?: string;
   },
 ): Record<string, unknown> {
@@ -144,6 +222,7 @@ function sanitizeClip(
     outMs: clip.outMs,
     mediaId: clip.mediaId,
     canvasAssetId: clip.canvasAssetId,
+    threeAssetId: clip.threeAssetId,
     mediaNotes: pendingNotesText(opts?.mediaNotes),
     ...pendingNoteFields(opts?.mediaNotes, "clip"),
     stickerId: clip.stickerId,
@@ -200,15 +279,53 @@ function sanitizeClip(
         }
       : undefined,
     canvas: clip.canvas
-      ? {
-          name: clip.canvas.name,
-          category: clip.canvas.category,
-          presetId: clip.canvas.presetId,
-          params: clip.canvas.params,
-          codeLength: clip.canvas.code.length,
-          ...(opts?.includeCanvasCode ? { code: clip.canvas.code } : {}),
-          runtimeError: clip.canvas.runtimeError ?? null,
-        }
+      ? (() => {
+          const manifest = canvasBlockManifest(clip.canvas.code);
+          const requested =
+            typeof opts?.canvasBlock === "string" ? opts.canvasBlock.trim() : "";
+          const blockView = requested
+            ? inspectCanvasBlock(clip.canvas.code, requested)
+            : null;
+          const showFullCode = manifest.legacy
+            ? Boolean(opts?.includeCanvasCode)
+            : Boolean(opts?.forceFullCanvasCode);
+          return {
+            name: clip.canvas.name,
+            category: clip.canvas.category,
+            presetId: clip.canvas.presetId,
+            params: clip.canvas.params,
+            codeLength: clip.canvas.code.length,
+            blocks: manifest.blocks,
+            blockOrder: manifest.blockOrder,
+            legacy: manifest.legacy,
+            maxBlockLines: manifest.maxBlockLines,
+            maxSharedBlockLines: manifest.maxSharedBlockLines,
+            ...(showFullCode ? { code: clip.canvas.code } : {}),
+            ...(!manifest.legacy && !showFullCode ? { codeOmitted: true } : {}),
+            ...(blockView
+              ? blockView.ok
+                ? {
+                    block: {
+                      id: blockView.block.id,
+                      hash: blockView.block.hash,
+                      deps: blockView.block.deps,
+                      summary: blockView.block.summary,
+                      lineCount: blockView.block.lineCount,
+                      code: blockView.block.source,
+                    },
+                    depBlocks: blockView.depBlocks,
+                  }
+                : { blockError: blockView.error }
+              : {}),
+            runtimeError: clip.canvas.runtimeError ?? null,
+          };
+        })()
+      : undefined,
+    three: clip.three
+      ? summarizeThree(clip.three, {
+          forceFullThreeCode: opts?.forceFullThreeCode,
+          threeBlock: opts?.threeBlock,
+        })
       : undefined,
     removeBg: clip.removeBg
       ? { enabled: clip.removeBg.enabled }
@@ -257,6 +374,12 @@ export async function executeInspect(
     typeof input.cueLimit === "number" && Number.isFinite(input.cueLimit)
       ? Math.max(1, Math.min(200, Math.floor(input.cueLimit)))
       : DEFAULT_CUE_LIMIT;
+  const canvasBlock =
+    typeof input.canvasBlock === "string" ? input.canvasBlock.trim() : "";
+  const forceFullCanvasCode = input.includeCanvasCode === true;
+  const threeBlock =
+    typeof input.threeBlock === "string" ? input.threeBlock.trim() : "";
+  const forceFullThreeCode = input.includeThreeCode === true;
 
   if (kind === "selection") {
     const ids = state.selectedClipIds.length
@@ -277,6 +400,10 @@ export async function executeInspect(
             cueOffset,
             cueLimit,
             includeCanvasCode: true,
+            forceFullCanvasCode,
+            canvasBlock,
+            forceFullThreeCode,
+            threeBlock,
             mediaNotes: notesForClip(project, found.clip),
           }),
         };
@@ -286,6 +413,8 @@ export async function executeInspect(
     const selectedMediaNotes = selectedMediaId
       ? (project.mediaIndex.find((m) => m.id === selectedMediaId)?.notes ??
         (project.canvasIndex ?? []).find((c) => c.id === selectedMediaId)
+          ?.notes ??
+        (project.threeIndex ?? []).find((c) => c.id === selectedMediaId)
           ?.notes)
       : undefined;
     return {
@@ -336,6 +465,10 @@ export async function executeInspect(
           cueOffset,
           cueLimit,
           includeCanvasCode: true,
+          forceFullCanvasCode,
+          canvasBlock,
+          forceFullThreeCode,
+          threeBlock,
           mediaNotes: notesForClip(project, found.clip),
         }),
       },
@@ -415,6 +548,32 @@ export async function executeInspect(
       summary: `Skim @ ${Math.round(centerMs)}ms`,
       data: { kind, centerMs, windowMs: windowMs ?? 12_000, tracks: skim },
     };
+  }
+
+  if (kind === "timeline" || kind === "tracks") {
+    return {
+      ok: true,
+      summary: `Timeline ${project.tracks.length} track(s), ${Math.round(timelineDurationMs(project.tracks))}ms`,
+      data: {
+        kind: "timeline",
+        durationMs: timelineDurationMs(project.tracks),
+        playheadMs: project.playheadMs,
+        tracks: project.tracks.map((track) => ({
+          id: track.id,
+          type: track.type,
+          locked: track.locked,
+          hidden: track.hidden,
+          muted: track.muted,
+          solo: track.solo,
+          clipCount: track.clips.length,
+          clips: track.clips.map(summarizeTimelineClip),
+        })),
+      },
+    };
+  }
+
+  if (kind === "audioMix") {
+    return executeInspectAudioMix(input);
   }
 
   if (kind === "track") {
@@ -527,7 +686,18 @@ export async function executeInspect(
       hasNotes: Boolean(c.notes?.trim()),
       ...pendingNoteFields(c.notes, "media"),
     }));
-    const assets = [...media, ...canvases];
+    const threes = (project.threeIndex ?? []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      kind: "three" as const,
+      durationMs: c.durationMs,
+      favorite: c.favorite,
+      blendMode: c.blendMode,
+      background: c.three.params.background,
+      hasNotes: Boolean(c.notes?.trim()),
+      ...pendingNoteFields(c.notes, "media"),
+    }));
+    const assets = [...media, ...canvases, ...threes];
     return {
       ok: true,
       summary: `${assets.length} media assets`,
@@ -547,7 +717,10 @@ export async function executeInspect(
         "project",
         "playhead",
         "skim",
+        "timeline",
+        "tracks",
         "track",
+        "audioMix",
         "transitions",
         "filters",
         "effects",

@@ -6,6 +6,12 @@ import {
 } from "../engine/animatable";
 import { normalizeTextProps } from "../text/runs";
 import { ensureProjectCanvasLibrary } from "../canvas/canvasLibrary";
+import { ensureProjectThreeLibrary } from "../three/threeLibrary";
+import {
+  isLegacyThreeJson,
+  legacyThreeStub,
+  normalizeThreeParams,
+} from "../three/threeProgram";
 import { createEmptyProject } from "./createProject";
 import type {
   BlendMode,
@@ -22,6 +28,8 @@ import type {
   MaskTextProps,
   MaskType,
   CanvasAssetRef,
+  ThreeAssetRef,
+  ThreeClipParams,
   MediaAssetRef,
   MediaImportStatus,
   MediaKind,
@@ -84,6 +92,7 @@ const TRACK_TYPES = new Set<TrackType>([
   "caption",
   "sticker",
   "canvas",
+  "three",
   "effect",
   "filter",
 ]);
@@ -96,12 +105,13 @@ const CLIP_KINDS = new Set<ClipKind>([
   "caption",
   "sticker",
   "canvas",
+  "three",
   "effect",
   "filter",
   "transition",
 ]);
 
-const MEDIA_KINDS = new Set<MediaKind>(["video", "audio", "image"]);
+const MEDIA_KINDS = new Set<MediaKind>(["video", "audio", "image", "model"]);
 
 const RESOLUTION_MODES = new Set<ResolutionMode>([
   "adapted",
@@ -409,6 +419,8 @@ function parseClip(raw: unknown): Clip | null {
     mediaId: typeof raw.mediaId === "string" ? raw.mediaId : undefined,
     canvasAssetId:
       typeof raw.canvasAssetId === "string" ? raw.canvasAssetId : undefined,
+    threeAssetId:
+      typeof raw.threeAssetId === "string" ? raw.threeAssetId : undefined,
     stickerId: typeof raw.stickerId === "string" ? raw.stickerId : undefined,
     stickerStyle: parseStickerStyle(raw.stickerStyle),
     startMs: asNumber(raw.startMs, 0),
@@ -444,6 +456,7 @@ function parseClip(raw: unknown): Clip | null {
     transition: parseTransitionParams(raw.transition),
     effect: parseEffectParams(raw.effect),
     canvas: parseCanvasParams(raw.canvas),
+    three: parseThreeParams(raw.three),
     audio: parseAudioMixParams(raw.audio),
     masksEnabled:
       typeof raw.masksEnabled === "boolean" ? raw.masksEnabled : undefined,
@@ -1184,6 +1197,69 @@ function parseEffectParams(raw: unknown): Clip["effect"] {
   };
 }
 
+export function parseThreeParams(raw: unknown): ThreeClipParams | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  if (isLegacyThreeJson(raw)) {
+    return legacyThreeStub(raw);
+  }
+  const code = typeof raw.code === "string" ? raw.code : "";
+  if (!code.trim() && typeof raw.runtimeError !== "string") {
+    return undefined;
+  }
+  const paramsRaw = isPlainObject(raw.params) ? raw.params : {};
+  const params: ThreeClipParams["params"] = {
+    background:
+      paramsRaw.background === "studio" || raw.background === "studio"
+        ? "studio"
+        : "transparent",
+  };
+  for (const [k, v] of Object.entries(paramsRaw)) {
+    if (
+      typeof v === "string" ||
+      typeof v === "number" ||
+      typeof v === "boolean"
+    ) {
+      params[k] = v;
+    }
+  }
+  params.background = params.background === "studio" ? "studio" : "transparent";
+  return normalizeThreeParams({
+    name: typeof raw.name === "string" ? raw.name : undefined,
+    code,
+    params,
+    runtimeError:
+      typeof raw.runtimeError === "string"
+        ? raw.runtimeError
+        : raw.runtimeError === null
+          ? null
+          : undefined,
+  });
+}
+
+function parseThreeAsset(raw: unknown): ThreeAssetRef | null {
+  if (!isPlainObject(raw)) return null;
+  const id = asString(raw.id, "");
+  const three = parseThreeParams(raw.three);
+  if (!id || !three) return null;
+  const blendMode =
+    typeof raw.blendMode === "string" &&
+    BLEND_MODES.has(raw.blendMode as BlendMode)
+      ? (raw.blendMode as BlendMode)
+      : undefined;
+  return {
+    id,
+    name: asString(raw.name, three.name || id),
+    durationMs: asNumber(raw.durationMs, 8000),
+    blendMode,
+    three,
+    favorite: raw.favorite === true ? true : undefined,
+    notes:
+      typeof raw.notes === "string" && raw.notes.trim()
+        ? raw.notes
+        : undefined,
+  };
+}
+
 function parseCanvasParams(raw: unknown): Clip["canvas"] {
   if (!isPlainObject(raw)) return undefined;
   const code = typeof raw.code === "string" ? raw.code : "";
@@ -1308,8 +1384,12 @@ export function parseProjectJson(raw: string): ProjectDocument {
   const canvasIndex = canvasRaw
     .map(parseCanvasAsset)
     .filter((c): c is CanvasAssetRef => c !== null);
+  const threeRaw = Array.isArray(parsed.threeIndex) ? parsed.threeIndex : [];
+  const threeIndex = threeRaw
+    .map(parseThreeAsset)
+    .filter((c): c is ThreeAssetRef => c !== null);
 
-  return ensureProjectCanvasLibrary({
+  return ensureProjectThreeLibrary(ensureProjectCanvasLibrary({
     version: 4,
     id: asString(parsed.id, defaults.id),
     title: asString(parsed.title, defaults.title),
@@ -1325,10 +1405,11 @@ export function parseProjectJson(raw: string): ProjectDocument {
     tracks: tracks.length > 0 ? tracks : defaults.tracks,
     mediaIndex,
     canvasIndex,
+    threeIndex,
     notes:
       typeof parsed.notes === "string" && parsed.notes.trim()
         ? parsed.notes
         : undefined,
     updatedAt: asString(parsed.updatedAt, new Date().toISOString()),
-  });
+  }));
 }

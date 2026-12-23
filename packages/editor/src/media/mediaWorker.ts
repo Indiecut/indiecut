@@ -168,6 +168,10 @@ async function processJob(req: MediaWorkerRequest): Promise<void> {
   const mime = req.mimeHint || mimeFromName(fileName);
   const guessed = guessKindFromExt(fileName);
 
+  if (guessed === "model") {
+    throw new Error("3D models skip media processing");
+  }
+
   progress(jobId, assetId, "probe", 0.02);
 
   // GIFs → H.264 MP4 (one loop) so timeline/preview/export use the video path.

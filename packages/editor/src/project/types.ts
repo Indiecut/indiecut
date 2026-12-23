@@ -13,6 +13,7 @@ export type TrackType =
   | "caption"
   | "sticker"
   | "canvas"
+  | "three"
   | "effect"
   | "filter";
 
@@ -24,11 +25,12 @@ export type ClipKind =
   | "caption"
   | "sticker"
   | "canvas"
+  | "three"
   | "effect"
   | "filter"
   | "transition";
 
-export type MediaKind = "video" | "audio" | "image";
+export type MediaKind = "video" | "audio" | "image" | "model";
 
 export type BlendMode =
   | "normal"
@@ -510,6 +512,32 @@ export type CanvasAssetRef = {
   notes?: string;
 };
 
+export type ThreeBackground = "transparent" | "studio";
+
+/** Blocked Three.js program clip — host-timed, agent-authored source. */
+export type ThreeClipParams = {
+  name?: string;
+  /** JS function body for (THREE, scene, camera, renderer, w, h, t, dur, p, utils). */
+  code: string;
+  params: {
+    background: ThreeBackground;
+    [key: string]: string | number | boolean;
+  };
+  /** Last compile/runtime error message (UI only; cleared on success). */
+  runtimeError?: string | null;
+};
+
+/** Reusable Three.js program stored in the media bin. */
+export type ThreeAssetRef = {
+  id: string;
+  name: string;
+  durationMs: number;
+  blendMode?: BlendMode;
+  three: ThreeClipParams;
+  favorite?: boolean;
+  notes?: string;
+};
+
 /** Audio-lane mix — volume / fades / pitch. */
 export type AudioMixParams = {
   /** Gain in dB; default 0 */
@@ -656,6 +684,8 @@ export type Clip = {
   mediaId?: string;
   /** Library canvas asset this clip was placed from. */
   canvasAssetId?: string;
+  /** Library Three.js asset this clip was placed from. */
+  threeAssetId?: string;
   /** Bundled kinetic sticker id (e.g. k001) — not in mediaIndex. */
   stickerId?: string;
   /** Per-clip sticker look (palette / die-cut / stroke). */
@@ -699,6 +729,8 @@ export type Clip = {
   effect?: EffectClipParams;
   /** Procedural canvas overlay (deterministic Canvas2D program). */
   canvas?: CanvasClipParams;
+  /** Blocked Three.js program. */
+  three?: ThreeClipParams;
   /** Volume / fade / pitch for audio-lane clips. */
   audio?: AudioMixParams;
   /** Section checkbox; false/undefined = masks off (data kept). */
@@ -737,6 +769,8 @@ export type ProjectDocument = {
   mediaIndex: MediaAssetRef[];
   /** AI / project canvas overlays reusable from the Media bin. */
   canvasIndex: CanvasAssetRef[];
+  /** AI / project Three.js programs reusable from the Media bin. */
+  threeIndex: ThreeAssetRef[];
   /**
    * Project-level task list. Same checklist contract as media-bin notes:
    * `- [ ]` still to do, `- [x]` already done.

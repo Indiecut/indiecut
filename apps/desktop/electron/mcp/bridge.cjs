@@ -19,6 +19,8 @@ const LONG_TOOLS = new Set([
   "skill_run",
   "stage_capture",
   "audio_analyze",
+  "import_media",
+  "render_preview",
 ]);
 
 /**

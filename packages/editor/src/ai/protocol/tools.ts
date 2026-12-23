@@ -5,7 +5,8 @@ import {
 } from "../catalog/buildCatalog";
 import type { CatalogBuildOpts } from "../catalog/types";
 import "../catalog/domains";
-import { executeDocumentPatch } from "./documentPatch";
+import { executeDocumentPatchAsync } from "./documentPatch";
+import { executeImportMedia } from "./importMedia";
 import { executeInspect } from "./inspect";
 import { executeSkillRun } from "./skillRun";
 import { executeStageCapture } from "./stageCapture";
@@ -69,7 +70,10 @@ const INSPECT_SCHEMA = {
         "project",
         "playhead",
         "skim",
+        "timeline",
+        "tracks",
         "track",
+        "audioMix",
         "transitions",
         "filters",
         "effects",
@@ -80,6 +84,8 @@ const INSPECT_SCHEMA = {
     trackId: { type: "string" },
     centerMs: { type: "number" },
     windowMs: { type: "number" },
+    startMs: { type: "number" },
+    endMs: { type: "number" },
     cueOffset: {
       type: "number",
       description: "For caption clips: cue list pagination offset",
@@ -87,6 +93,26 @@ const INSPECT_SCHEMA = {
     cueLimit: {
       type: "number",
       description: "For caption clips: max cues to return (default 40)",
+    },
+    canvasBlock: {
+      type: "string",
+      description:
+        "For canvas clips: return this block id plus dependency sources. Blocked programs omit full canvas.code unless includeCanvasCode is true.",
+    },
+    includeCanvasCode: {
+      type: "boolean",
+      description:
+        "When true, include the full canvas.code even for blocked programs.",
+    },
+    threeBlock: {
+      type: "string",
+      description:
+        "Three clips: return this block's source plus dependency block sources.",
+    },
+    includeThreeCode: {
+      type: "boolean",
+      description:
+        "Three clips: force the full three.code string. Blocked programs omit full code by default.",
     },
   },
   additionalProperties: false,
@@ -132,7 +158,12 @@ const DOCUMENT_PATCH_SCHEMA = {
     opsJson: {
       type: "string",
       description:
-        "Same as ops, as a JSON array string (e.g. a file's contents). Use for large batches. Pass ops or opsJson, not both.",
+        "Same as ops, as a JSON array string (e.g. a file's contents). Use for large batches. Pass ops, opsJson, or opsFile, not more than one.",
+    },
+    opsFile: {
+      type: "string",
+      description:
+        "Path to a JSON file with an ops array, or { ops: [...] }. Relative paths resolve under the open project. Pass ops, opsJson, or opsFile.",
     },
   },
   additionalProperties: false,
@@ -152,6 +183,7 @@ const TIMELINE_EDIT_SCHEMA = {
         "insertSticker",
         "insertMedia",
         "insertCanvas",
+        "insertThree",
         "duplicateClip",
         "addTrack",
         "reorderTrack",
@@ -167,7 +199,12 @@ const TIMELINE_EDIT_SCHEMA = {
     opsJson: {
       type: "string",
       description:
-        "Same as ops, as a JSON array string (e.g. a file's contents). Use for large batches. Pass ops or opsJson, not both.",
+        "Same as ops, as a JSON array string (e.g. a file's contents). Use for large batches. Pass ops, opsJson, or opsFile, not more than one.",
+    },
+    opsFile: {
+      type: "string",
+      description:
+        "Path to a JSON file with an ops array, or { ops: [...] }. Relative paths resolve under the open project. Pass ops, opsJson, or opsFile.",
     },
     collision: {
       type: "string",
@@ -252,10 +289,19 @@ const TIMELINE_EDIT_SCHEMA = {
       description:
         "insertCanvas: reuse a generated overlay from the media bin (inspect kind=media, kind=canvas)",
     },
+    threeAssetId: {
+      type: "string",
+      description:
+        "insertThree: reuse a Three.js program from the media bin (inspect kind=media, kind=three)",
+    },
+    background: {
+      type: "string",
+      description: "insertThree: transparent | studio",
+    },
     code: {
       type: "string",
       description:
-        "insertCanvas: Canvas2D function body (ctx,w,h,t,dur,p,utils). Prefer canvas.generate for new looks.",
+        "insertCanvas: Canvas2D function body (ctx,w,h,t,dur,p,utils). insertThree: blocked Three.js body (THREE,scene,camera,renderer,w,h,t,dur,p,utils). Prefer blocked utils.block/utils.run programs.",
     },
     name: {
       type: "string",
@@ -313,6 +359,22 @@ const STAGE_CAPTURE_SCHEMA = {
   additionalProperties: false,
 };
 
+const IMPORT_MEDIA_SCHEMA = {
+  type: "object",
+  properties: {
+    path: {
+      type: "string",
+      description: "One local file path or file:// URL. Do not pass with paths.",
+    },
+    paths: {
+      type: "array",
+      items: { type: "string" },
+      description: "Up to 16 local file paths. Do not pass with path.",
+    },
+  },
+  additionalProperties: false,
+};
+
 const SKILL_RUN_SCHEMA = {
   type: "object",
   properties: {
@@ -357,6 +419,22 @@ const SKILL_RUN_SCHEMA = {
       type: "string",
       description:
         "Optional ElevenLabs voice id for voice.generate; omit to use Settings → AI default",
+    },
+    emotion: {
+      type: "string",
+      description:
+        "voice.generate: happy|excited|surprised|sad|concerned|angry|serious|neutral|proud|playful. Maps to expressive voice_settings.",
+    },
+    voiceSettings: {
+      type: "object",
+      description:
+        "voice.generate: ElevenLabs voice_settings. style 0.15–0.4 sounds alive; 0 is flat.",
+      properties: {
+        stability: { type: "number" },
+        similarity_boost: { type: "number" },
+        style: { type: "number" },
+        use_speaker_boost: { type: "boolean" },
+      },
     },
     asSticker: {
       type: "boolean",
@@ -459,7 +537,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "inspect",
       description:
-        "START HERE: read live editor state (selection, project, skim, track, clip, playhead, transitions, filters, effects, media). Project includes canvasWidth/Height/safeZone/coordSpace plus open project tasks and doneCount. Clip includes keyframes, audio/adjust/FX, caption cues, and openMediaNoteTasks when the source media has notes. Completed note tasks stay off inspect — read them with media.notes.read or project.notes.read status completed. Times are milliseconds.",
+        "START HERE: read live editor state. kind=timeline returns every track/clip id, startMs, durationMs, in/out, and audio fades with no keyframes. kind=audioMix returns overlaps, fades, and mix peaks. kind=clip includes keyframes, audio/adjust/FX, canvas.blocks, three.blocks. Project includes canvasWidth/Height/safeZone/coordSpace plus open project tasks and doneCount. Times are milliseconds.",
       input_schema: INSPECT_SCHEMA,
       mutates: false,
       handler: (input) => executeInspect(input),
@@ -473,17 +551,25 @@ function buildProtocolTools(): RegisteredTool[] {
       handler: (input, ctx) => executeAudioAnalyze(input, ctx.signal),
     },
     {
+      name: "import_media",
+      description:
+        "Import local image, video, audio, or glb/gltf files into the project media library. Pass path or paths (max 16). Absolute, project-relative, and file:// URLs work. Returns mediaId(s). Does not place clips — use timeline_edit insertMedia after import. Load glb/gltf in a three program with utils.getModel(mediaId). Download http(s) URLs to a local file first.",
+      input_schema: IMPORT_MEDIA_SCHEMA,
+      mutates: true,
+      handler: (input, ctx) => executeImportMedia(input, ctx.batch, ctx.signal),
+    },
+    {
       name: "document_patch",
       description:
-        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, track, or media. Media notes: target=media, mediaId, path=notes. Project tasks: target=project, path=notes. Pass ops:[...] or opsJson (JSON string, for large batches). Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
+        "Apply property/style/keyframe ops (set/unset/keyframe.*) on clip, project, session, track, or media. Canvas: canvas.params.*, canvas.block.<id> { code, expectedHash }, canvas.blockOrder. Three: three.code, three.block.<id>, three.blockOrder, three.params.*. Media notes: target=media, mediaId, path=notes. Project tasks: target=project, path=notes. Pass ops, opsJson, or opsFile. Prefer capability_describe first. One call = one Undo. Not for split/move/delete — use timeline_edit.",
       input_schema: DOCUMENT_PATCH_SCHEMA,
       mutates: true,
-      handler: (input, ctx) => executeDocumentPatch(input, ctx.batch),
+      handler: (input, ctx) => executeDocumentPatchAsync(input, ctx.batch),
     },
     {
       name: "timeline_edit",
       description:
-        "Structural timeline ops via action=: move, trim, split, delete, duplicateClip, insertText, insertSticker, insertMedia (audio/video/image; loopCount or startMsList for many copies; volumeDb), insertCanvas (canvasAssetId|code; prefer canvas.generate), addTrack, reorderTrack, deleteTrack. Pass ops:[{action,...}] or opsJson (JSON string, for large batches) (+ collision, snap) to batch several edits in one Undo. Times in ms.",
+        "Structural timeline ops via action=: move, trim, split, delete, duplicateClip, insertText, insertSticker, insertMedia (audio/video/image; loopCount or startMsList for many copies; volumeDb), insertCanvas (canvasAssetId|code; prefer canvas.generate), insertThree (threeAssetId|code), addTrack, reorderTrack, deleteTrack. Pass ops:[{action,...}], opsJson, or opsFile (+ collision, snap) to batch several edits in one Undo. Times in ms.",
       input_schema: TIMELINE_EDIT_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeTimelineEdit(input, ctx.batch),
@@ -499,7 +585,7 @@ function buildProtocolTools(): RegisteredTool[] {
     {
       name: "skill_run",
       description:
-        "Run a skill: image.generate (asSticker:true → host bakes transparent PNG stickers/infographics), image.generateStickerPack (items[] → split + bake transparent PNGs into media; place later with insertMedia), image.editFrame, voice.generate, sfx.generate, captions.auto, canvas.generate, canvas.remix when those keys are configured; media.notes.* and project.notes.* are always available. notes.read status defaults to pending; pass completed or all for finished tasks. Follow open note tasks only, then mark them done. Sticker requests use image.generate asSticker or image.generateStickerPack. Check capabilities_list domain/skill first.",
+        "Run a skill: image.generate (asSticker:true → host bakes transparent PNG stickers/infographics), image.generateStickerPack (items[] → split + bake transparent PNGs into media; place later with insertMedia), image.editFrame, voice.generate (pass emotion or voiceSettings.style — omitting style sounds flat), sfx.generate, captions.auto, canvas.generate, canvas.remix when those keys are configured; media.notes.* and project.notes.* are always available. notes.read status defaults to pending; pass completed or all for finished tasks. Follow open note tasks only, then mark them done. Sticker requests use image.generate asSticker or image.generateStickerPack. Check capabilities_list domain/skill first.",
       input_schema: SKILL_RUN_SCHEMA,
       mutates: true,
       handler: (input, ctx) => executeSkillRun(input, ctx.batch, ctx.signal),

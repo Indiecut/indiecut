@@ -358,6 +358,16 @@ export function IconTrackCanvas({ size, className }: IconProps) {
   );
 }
 
+/** Three.js scene track glyph (cube). */
+export function IconTrackThree({ size, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <path d="M8 2.4 13.2 5.2v5.6L8 13.6 2.8 10.8V5.2L8 2.4Z" {...s} />
+      <path d="M8 2.4v11.2M2.8 5.2 8 8l5.2-2.8" {...s} />
+    </Svg>
+  );
+}
+
 /** Video / overlay track glyph (frame + play). */
 export function IconTrackVideo({ size, className }: IconProps) {
   return (

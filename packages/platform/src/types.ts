@@ -64,6 +64,13 @@ export interface IndieCutFsBridge {
     projectPath: string,
     relativeDir: string,
   ) => Promise<string[]>;
+  /**
+   * App-scoped support directory (Electron userData / web OPFS app-support).
+   * Used for MCP draft preview encodes.
+   */
+  getAppSupportPath?: () => Promise<string>;
+  /** Create a directory recursively (no-op if it exists). */
+  mkdirp?: (dirPath: string) => Promise<void>;
 }
 
 export interface IndieCutShellBridge {

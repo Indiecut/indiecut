@@ -116,6 +116,7 @@ export type ResolvedPreviewClip = {
     | "caption"
     | "sticker"
     | "canvas"
+    | "three"
     | "filter"
     | "effect";
   /** Source media time in ms (inMs + remapped local); 0 for text/sticker/fx. */

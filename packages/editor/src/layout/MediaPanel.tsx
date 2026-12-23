@@ -24,6 +24,7 @@ import {
   IconFilters,
   IconTrackVideo,
   IconTrackCanvas,
+  IconTrackThree,
   IconMic,
 } from "../icons/Icons";
 import {
@@ -35,6 +36,11 @@ import {
   addCanvasAssetToTimeline,
   CANVAS_DRAG_MIME,
 } from "../media/addCanvasToTimeline";
+import {
+  addThreeAssetToTimeline,
+  addThreeParamsToTimeline,
+  THREE_DRAG_MIME,
+} from "../media/addThreeToTimeline";
 import {
   addStickerToTimeline,
   STICKER_DRAG_MIME,
@@ -58,6 +64,7 @@ import type {
   CanvasAssetRef,
   MediaAssetRef,
   MediaKind,
+  ThreeAssetRef,
 } from "../project/types";
 import {
   filterStickers,
@@ -109,11 +116,12 @@ const TAB_ICONS: Record<AssetTab, ComponentType<{ size?: number }>> = {
   Filters: IconFilters,
 };
 
-type KindFilter = "all" | MediaKind | "canvas" | "favorites";
+type KindFilter = "all" | MediaKind | "canvas" | "three" | "favorites";
 
 type MediaBinEntry = { id: string; source: "media"; media: MediaAssetRef };
 type CanvasBinEntry = { id: string; source: "canvas"; canvas: CanvasAssetRef };
-type BinEntry = MediaBinEntry | CanvasBinEntry;
+type ThreeBinEntry = { id: string; source: "three"; three: ThreeAssetRef };
+type BinEntry = MediaBinEntry | CanvasBinEntry | ThreeBinEntry;
 
 type MediaContextMenuState = {
   assetIds: string[];
@@ -131,7 +139,9 @@ const MEDIA_SIDENAV: {
   { id: "video", label: "Video", Icon: IconTrackVideo },
   { id: "audio", label: "Audio", Icon: IconAudio },
   { id: "image", label: "Images", Icon: IconImage },
+  { id: "model", label: "Models", Icon: IconTrackThree },
   { id: "canvas", label: "Canvas", Icon: IconTrackCanvas },
+  { id: "three", label: "Three.js", Icon: IconTrackThree },
   { id: "favorites", label: "Favorites", Icon: IconHeart },
 ];
 
@@ -149,6 +159,7 @@ export function MediaPanel() {
   const setRecordDialogOpen = useEditorStore((s) => s.setRecordDialogOpen);
   const mediaIndex = useEditorStore((s) => s.project.mediaIndex);
   const canvasIndex = useEditorStore((s) => s.project.canvasIndex ?? []);
+  const threeIndex = useEditorStore((s) => s.project.threeIndex ?? []);
   const projectPath = useEditorStore((s) => s.project.projectPath);
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [dragOver, setDragOver] = useState(false);
@@ -175,24 +186,35 @@ export function MediaPanel() {
       source: "canvas",
       canvas,
     }));
-    const all = [...mediaEntries, ...canvasEntries];
+    const threeEntries: ThreeBinEntry[] = threeIndex.map((three) => ({
+      id: three.id,
+      source: "three",
+      three,
+    }));
+    const all = [...mediaEntries, ...canvasEntries, ...threeEntries];
     if (kindFilter === "all") return all;
     if (kindFilter === "favorites") {
       return all.filter((entry) =>
-        entry.source === "media" ? entry.media.favorite : entry.canvas.favorite,
+        entry.source === "media"
+          ? entry.media.favorite
+          : entry.source === "canvas"
+            ? entry.canvas.favorite
+            : entry.three.favorite,
       );
     }
     if (kindFilter === "canvas") return canvasEntries;
+    if (kindFilter === "three") return threeEntries;
     return mediaEntries.filter((entry) => entry.media.kind === kindFilter);
-  }, [kindFilter, mediaIndex, canvasIndex]);
+  }, [kindFilter, mediaIndex, canvasIndex, threeIndex]);
 
   useEffect(() => {
     const live = new Set([
       ...mediaIndex.map((m) => m.id),
       ...canvasIndex.map((c) => c.id),
+      ...threeIndex.map((c) => c.id),
     ]);
     setSelectedMediaIds((prev) => prev.filter((id) => live.has(id)));
-  }, [mediaIndex, canvasIndex]);
+  }, [mediaIndex, canvasIndex, threeIndex]);
 
   const applyMediaSelection = useCallback(
     (ids: string[], primaryId: string | null) => {
@@ -249,24 +271,29 @@ export function MediaPanel() {
       }
       const selectedMedia = mediaIndex.filter((m) => ids.includes(m.id));
       const selectedCanvas = canvasIndex.filter((c) => ids.includes(c.id));
-      const selectedCount = selectedMedia.length + selectedCanvas.length;
+      const selectedThree = threeIndex.filter((c) => ids.includes(c.id));
+      const selectedCount =
+        selectedMedia.length + selectedCanvas.length + selectedThree.length;
       setMediaMenu({
         assetIds: [
           ...selectedMedia.map((m) => m.id),
           ...selectedCanvas.map((c) => c.id),
+          ...selectedThree.map((c) => c.id),
         ],
         x: e.clientX,
         y: e.clientY,
         favorite:
           selectedCount > 0 &&
           selectedMedia.every((m) => m.favorite) &&
-          selectedCanvas.every((c) => c.favorite),
+          selectedCanvas.every((c) => c.favorite) &&
+          selectedThree.every((c) => c.favorite),
       });
     },
-    [applyMediaSelection, canvasIndex, mediaIndex, selectedMediaIds],
+    [applyMediaSelection, canvasIndex, threeIndex, mediaIndex, selectedMediaIds],
   );
 
   const patchCanvasAsset = useEditorStore((s) => s.patchCanvasAsset);
+  const patchThreeAsset = useEditorStore((s) => s.patchThreeAsset);
 
   const toggleFavorite = useCallback(
     (assetId: string, favorite: boolean) => {
@@ -276,9 +303,20 @@ export function MediaPanel() {
       }
       if (canvasIndex.some((c) => c.id === assetId)) {
         patchCanvasAsset(assetId, { favorite: favorite || undefined });
+        return;
+      }
+      if (threeIndex.some((c) => c.id === assetId)) {
+        patchThreeAsset(assetId, { favorite: favorite || undefined });
       }
     },
-    [canvasIndex, mediaIndex, patchCanvasAsset, patchMediaAsset],
+    [
+      canvasIndex,
+      threeIndex,
+      mediaIndex,
+      patchCanvasAsset,
+      patchThreeAsset,
+      patchMediaAsset,
+    ],
   );
 
   const onProgress = useCallback(
@@ -424,6 +462,20 @@ export function MediaPanel() {
                         Ask the assistant to create one, then select, add,
                         favorite, or delete it like any other media item.
                       </p>
+                    ) : kindFilter === "three" ? (
+                      <>
+                        <p className="media-panel__hint">
+                          Three.js programs for this project appear here. Add the
+                          Chrono-Core starter or ask the assistant to insert one.
+                        </p>
+                        <button
+                          type="button"
+                          className="media-panel__toolbar-import"
+                          onClick={() => addThreeParamsToTimeline({})}
+                        >
+                          + Add Chrono-Core
+                        </button>
+                      </>
                     ) : kindFilter === "audio" ? (
                       <>
                         <div className="media-panel__toolbar media-panel__toolbar--empty">
@@ -463,7 +515,9 @@ export function MediaPanel() {
                         <p className="media-panel__hint">
                           {kindFilter === "all"
                             ? "Import video, audio, or photos — or drag files here. Double-click an asset to place it on the timeline."
-                            : `No ${kindFilter} assets yet. Import files or drag them here.`}
+                            : kindFilter === "model"
+                              ? "No models yet. Import a .glb or .gltf file, then load it with utils.getModel in a three program."
+                              : `No ${kindFilter} assets yet. Import files or drag them here.`}
                         </p>
                       </>
                     )}
@@ -471,7 +525,7 @@ export function MediaPanel() {
                 </div>
               ) : (
                 <>
-                  {kindFilter !== "canvas" && (
+                  {kindFilter !== "canvas" && kindFilter !== "three" && (
                     <div className="media-panel__toolbar">
                       <button
                         type="button"
@@ -513,10 +567,18 @@ export function MediaPanel() {
                           onSelect={(e) => selectMediaCard(e, entry.id)}
                           onContextMenu={(e) => openMediaMenu(e, entry.id)}
                         />
-                      ) : (
+                      ) : entry.source === "canvas" ? (
                         <CanvasMediaCard
                           key={entry.id}
                           asset={entry.canvas}
+                          selected={selectedMediaIds.includes(entry.id)}
+                          onSelect={(e) => selectMediaCard(e, entry.id)}
+                          onContextMenu={(e) => openMediaMenu(e, entry.id)}
+                        />
+                      ) : (
+                        <ThreeMediaCard
+                          key={entry.id}
+                          asset={entry.three}
                           selected={selectedMediaIds.includes(entry.id)}
                           onSelect={(e) => selectMediaCard(e, entry.id)}
                           onContextMenu={(e) => openMediaMenu(e, entry.id)}
@@ -1149,6 +1211,85 @@ function CanvasMediaCard({
   );
 }
 
+function ThreeMediaCard({
+  asset,
+  selected,
+  onSelect,
+  onContextMenu,
+}: {
+  asset: ThreeAssetRef;
+  selected: boolean;
+  onSelect: (e: ReactMouseEvent) => void;
+  onContextMenu: (e: ReactMouseEvent) => void;
+}) {
+  const favorited = !!asset.favorite;
+  const add = () => addThreeAssetToTimeline(asset.id);
+
+  return (
+    <div
+      className={[
+        "media-card",
+        selected ? "media-card--selected" : "",
+        favorited ? "media-card--favorite" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      draggable
+      title="Click to select · double-click or + to add at playhead"
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(e);
+      }}
+      onDoubleClick={add}
+      onContextMenu={onContextMenu}
+      onDragStart={(e) => {
+        e.dataTransfer.setData(THREE_DRAG_MIME, asset.id);
+        e.dataTransfer.effectAllowed = "copy";
+      }}
+    >
+      <div className="media-card__thumb media-card__thumb--canvas">
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "grid",
+            placeItems: "center",
+            background: "#12141c",
+            color: "#c4b5fd",
+          }}
+        >
+          <IconTrackThree size={28} />
+        </div>
+        {favorited && (
+          <span className="media-card__favorite" aria-label="Favorite">
+            <IconHeart size={12} />
+          </span>
+        )}
+        {asset.notes?.trim() && (
+          <span className="media-card__notes" aria-label="Has notes">
+            Notes
+          </span>
+        )}
+        {asset.durationMs > 0 && (
+          <span className="media-card__duration">
+            {formatDuration(asset.durationMs)}
+          </span>
+        )}
+        <MediaCardAddButton
+          label={`Add ${asset.name} to timeline at playhead`}
+          onAdd={add}
+        />
+      </div>
+      <span className="media-card__name" title={asset.name}>
+        {asset.name}
+      </span>
+    </div>
+  );
+}
+
 function MediaCard({
   asset,
   projectPath,
@@ -1195,7 +1336,7 @@ function MediaCard({
         onSelect(e);
       }}
       onDoubleClick={() => {
-        if (ready) addMediaToTimeline(asset.id);
+        if (ready && asset.kind !== "model") addMediaToTimeline(asset.id);
       }}
       onContextMenu={(e) => {
         onContextMenu(e);
@@ -1211,7 +1352,7 @@ function MediaCard({
         }
       }}
       onDragStart={(e) => {
-        if (!ready) {
+        if (!ready || asset.kind === "model") {
           e.preventDefault();
           return;
         }
@@ -1224,7 +1365,13 @@ function MediaCard({
           <img src={thumbUrl} alt="" draggable={false} />
         ) : (
           <div className="media-card__placeholder-thumb" aria-hidden>
-            {asset.kind === "audio" ? "♪" : asset.kind === "image" ? "▣" : "▶"}
+            {asset.kind === "audio"
+              ? "♪"
+              : asset.kind === "image"
+                ? "▣"
+                : asset.kind === "model"
+                  ? "◇"
+                  : "▶"}
           </div>
         )}
         {favorited && (
@@ -1242,7 +1389,7 @@ function MediaCard({
             {formatDuration(asset.durationMs)}
           </span>
         )}
-        {ready && (
+        {ready && asset.kind !== "model" && (
           <MediaCardAddButton
             label={`Add ${asset.name} to timeline at playhead`}
             onAdd={() => addMediaToTimeline(asset.id)}

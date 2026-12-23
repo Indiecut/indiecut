@@ -85,7 +85,7 @@ function listToolsForMcp() {
  */
 async function createMcpServer(opts) {
   const server = new Server(
-    { name: "indiecut", version: "1.2.1" },
+    { name: "indiecut", version: "1.2.2" },
     {
       capabilities: { tools: {} },
       instructions: MCP_INSTRUCTIONS,

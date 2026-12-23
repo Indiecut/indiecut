@@ -13,6 +13,7 @@ import {
   joinOpfs,
   listProjectDir,
   listProjectNames,
+  mkdirp,
   normalizeOpfsPath,
   pathExists,
   readFileBytes,
@@ -111,6 +112,12 @@ async function pickMediaFiles(): Promise<string[]> {
               ).map((e) => `.${e}`),
               "image/*": MEDIA_EXTENSIONS.filter((e) =>
                 ["png", "jpg", "jpeg", "webp", "bmp", "gif"].includes(e),
+              ).map((e) => `.${e}`),
+              "model/gltf-binary": MEDIA_EXTENSIONS.filter((e) =>
+                ["glb"].includes(e),
+              ).map((e) => `.${e}`),
+              "model/gltf+json": MEDIA_EXTENSIONS.filter((e) =>
+                ["gltf"].includes(e),
               ).map((e) => `.${e}`),
             },
           },
@@ -251,7 +258,7 @@ function resolveUnderProject(projectPath: string, relativePath: string): string 
 
 export function createWebPlatform(): IndieCutBridge {
   return {
-    version: "1.2.1-web",
+    version: "1.2.2-web",
     capabilities: {
       revealInFolder: false,
       openLocalPath: false,
@@ -317,6 +324,13 @@ export function createWebPlatform(): IndieCutBridge {
         return target;
       },
       listProjectDir,
+      getAppSupportPath: async () => joinOpfs("app-support"),
+      mkdirp: async (dirPath) => {
+        if (!isOpfsPath(dirPath)) {
+          throw new Error("mkdirp only supports OPFS paths in the browser");
+        }
+        await mkdirp(dirPath);
+      },
     },
     power: {
       blockSleep: async () => {

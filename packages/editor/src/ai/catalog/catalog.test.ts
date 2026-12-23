@@ -28,6 +28,8 @@ describe("capability catalog", () => {
     assert.ok(ids.has("skill.canvas.generate"));
     assert.ok(ids.has("clip.canvas"));
     assert.ok(ids.has("timeline.insertCanvas"));
+    assert.ok(ids.has("clip.three"));
+    assert.ok(ids.has("timeline.insertThree"));
     assert.ok(ids.has("media.notes"));
     assert.ok(ids.has("skill.media.notes.read"));
     assert.ok(ids.has("skill.media.notes.write"));
@@ -37,6 +39,8 @@ describe("capability catalog", () => {
     assert.ok(ids.has("skill.project.notes.write"));
     assert.ok(ids.has("skill.project.notes.complete"));
     assert.ok(ids.has("captions.auto"));
+    assert.ok(ids.has("media.import"));
+    assert.ok(ids.has("skill.voice.generate"));
     assert.ok(!ids.has("assets.stickers"));
   });
 
@@ -136,6 +140,7 @@ describe("capability catalog", () => {
     );
     assert.doesNotMatch(recipe, /tactical_hud|presetId/i);
     assert.match(recipe, /canvas\.generate/);
+    assert.match(recipe, /canvasBlock/);
   });
 
   it("keeps bundled sticker catalogs out of the agent index", async () => {
@@ -150,15 +155,16 @@ describe("capability catalog", () => {
     assert.doesNotMatch(prompt, /kind=stickers/);
   });
 
-  it("exposes exactly 8 Anthropic protocol tools", () => {
+  it("exposes exactly 9 Anthropic protocol tools", () => {
     const tools = getAnthropicTools();
-    assert.equal(tools.length, 8);
+    assert.equal(tools.length, 9);
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
       "audio_analyze",
       "capabilities_list",
       "capability_describe",
       "document_patch",
+      "import_media",
       "inspect",
       "skill_run",
       "stage_capture",

@@ -10,7 +10,8 @@ export type CapabilityVerb =
   | "keyframe"
   | "timeline"
   | "capture"
-  | "skill";
+  | "skill"
+  | "import";
 
 export type CapabilityDomain =
   | "project"

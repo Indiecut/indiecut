@@ -189,6 +189,11 @@ export async function listProjectNames(): Promise<string[]> {
   }
 }
 
+export async function mkdirp(dirPath: string): Promise<void> {
+  const parts = opfsParts(normalizeOpfsPath(dirPath));
+  await getDir(parts, true);
+}
+
 export function projectRootPath(name: string): string {
   return joinOpfs("projects", name);
 }

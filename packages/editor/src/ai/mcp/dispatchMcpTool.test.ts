@@ -49,8 +49,10 @@ describe("dispatchMcpTool", () => {
     assert.ok(names.includes("inspect"));
     assert.ok(names.includes("timeline_edit"));
     assert.ok(names.includes("document_patch"));
+    assert.ok(names.includes("import_media"));
     assert.ok(names.includes("capture_frame"));
     assert.ok(names.includes("capture_storyboard"));
+    assert.ok(names.includes("render_preview"));
   });
 
   it("does not expose the bundled sticker catalog", () => {
@@ -150,8 +152,14 @@ describe("dispatchMcpTool", () => {
         unknown
       >;
     assert.ok(props("document_patch").opsJson);
+    assert.ok(props("document_patch").opsFile);
     const timeline = props("timeline_edit");
     assert.ok(timeline.opsJson);
+    assert.ok(timeline.opsFile);
+    const inspect = props("inspect");
+    const kind = (inspect.kind as { enum?: string[] }).enum ?? [];
+    assert.ok(kind.includes("timeline"));
+    assert.ok(kind.includes("audioMix"));
     assert.ok(timeline.startMsList);
     assert.ok(timeline.volumeDb);
     assert.ok(timeline.returnClipIds);

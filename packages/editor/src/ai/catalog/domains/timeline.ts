@@ -180,7 +180,40 @@ registerCapability({
     "Invent overlays with skill_run canvas.generate; do not use canvas presets",
     "Reuse a bin overlay with canvasAssetId from inspect kind=media (kind=canvas)",
     "code must be a function body for (ctx,w,h,t,dur,p,utils) — validated before place",
+    "Prefer a blocked body: /* @block id */ utils.block(...) /* @endblock */ then utils.run([...]). See clip.canvas recipe skeleton.",
+    "Legacy flat bodies are still accepted. Draw blocks ≤ 120 lines; shared math/camera/prelude ≤ 240.",
+    "Success returns clipId, trackId, canvasAssetId, and canvas.blocks hashes.",
   ],
+  recipeRef: "clip-canvas.md",
+});
+
+registerCapability({
+  id: "timeline.insertThree",
+  domain: "timeline",
+  title: "Insert Three.js program",
+  summary:
+    "Place a blocked Three.js program on a three track from code or threeAssetId.",
+  verbs: ["timeline"],
+  targets: ["timeline"],
+  risk: "safe",
+  schema: z.object({
+    action: z.literal("insertThree"),
+    threeAssetId: z.string().optional(),
+    code: z.string().optional(),
+    background: z.enum(["transparent", "studio"]).optional(),
+    name: z.string().optional(),
+    startMs: z.number().optional(),
+    durationMs: z.number().optional(),
+    trackId: z.string().optional(),
+    snap: z.boolean().optional(),
+  }),
+  constraints: [
+    "Pass blocked Three.js code or threeAssetId",
+    "Reuse a bin program with threeAssetId from inspect kind=media (kind=three)",
+    "background transparent overlays footage; studio is an opaque insert",
+    "Patch the placed clip with document_patch three.block.<id> or three.code",
+  ],
+  recipeRef: "clip-three.md",
 });
 
 registerCapability({

@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("indiecut", {
-  version: "1.2.1",
+  version: "1.2.2",
   dialog: {
     pickProjectFolder: () => ipcRenderer.invoke("dialog:pickProjectFolder"),
     createProjectFolder: (suggestedName, defaultParentPath) =>
@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld("indiecut", {
       ),
     listProjectDir: (projectPath, relativeDir) =>
       ipcRenderer.invoke("fs:listProjectDir", projectPath, relativeDir),
+    getAppSupportPath: () => ipcRenderer.invoke("fs:getAppSupportPath"),
+    mkdirp: (dirPath) => ipcRenderer.invoke("fs:mkdirp", dirPath),
   },
   power: {
     blockSleep: () => ipcRenderer.invoke("power:blockSleep"),

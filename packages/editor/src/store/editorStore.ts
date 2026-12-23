@@ -34,6 +34,7 @@ import type { ExportProgress, ExportSettings } from "../export/types";
 import { isCloudAiAvailable } from "../ai/isCloudAiAvailable";
 import { saveChatUiPrefs } from "../prefs/appPrefs";
 import { ensureProjectCanvasLibrary } from "../canvas/canvasLibrary";
+import { ensureProjectThreeLibrary } from "../three/threeLibrary";
 import { createEmptyProject } from "../project/createProject";
 import {
   alignProjectSizeToAspect,
@@ -44,6 +45,7 @@ import type {
   Clip,
   EasingPresetId,
   CanvasAssetRef,
+  ThreeAssetRef,
   MediaAssetRef,
   ProjectDocument,
   Track,
@@ -284,6 +286,9 @@ export type EditorState = {
   patchCanvasAsset: (assetId: string, patch: Partial<CanvasAssetRef>) => void;
   /** Remove a canvas library asset and timeline clips that reference it. */
   removeCanvasAsset: (assetId: string) => boolean;
+  upsertThreeAsset: (asset: ThreeAssetRef) => void;
+  patchThreeAsset: (assetId: string, patch: Partial<ThreeAssetRef>) => void;
+  removeThreeAsset: (assetId: string) => boolean;
 
   selectClip: (clipId: string, trackId?: string) => void;
   /**
@@ -430,11 +435,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setProject: (project) => {
     const aligned = alignProjectSizeToAspect(project);
-    const withCanvas = ensureProjectCanvasLibrary({
-      ...project,
-      ...aligned,
-      canvasIndex: project.canvasIndex ?? [],
-    });
+    const withCanvas = ensureProjectThreeLibrary(
+      ensureProjectCanvasLibrary({
+        ...project,
+        ...aligned,
+        canvasIndex: project.canvasIndex ?? [],
+        threeIndex: project.threeIndex ?? [],
+      }),
+    );
     set({
       project: touch(withCanvas),
       history: clearHistory(),
@@ -527,6 +535,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const updated = tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
     if (updated?.kind === "canvas" && updated.canvas) {
       const synced = ensureProjectCanvasLibrary(get().project);
+      if (synced !== get().project) {
+        set({ project: touch(synced) });
+      }
+    }
+    if (updated?.kind === "three" && updated.three) {
+      const synced = ensureProjectThreeLibrary(get().project);
       if (synced !== get().project) {
         set({ project: touch(synced) });
       }
@@ -962,6 +976,84 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     set({
       project: touch({ ...project, canvasIndex, tracks, playheadMs }),
+      selectedMediaId:
+        state.selectedMediaId === assetId ? null : state.selectedMediaId,
+      selectedClipId,
+      selectedClipIds,
+      selectedTrackId: selectedClipId
+        ? (tracks.find((t) => t.clips.some((c) => c.id === selectedClipId))
+            ?.id ?? null)
+        : null,
+    });
+    return true;
+  },
+
+  upsertThreeAsset: (asset) => {
+    const { project } = get();
+    const threeIndex = project.threeIndex ?? [];
+    const idx = threeIndex.findIndex((a) => a.id === asset.id);
+    const next =
+      idx >= 0
+        ? threeIndex.map((a, i) =>
+            i === idx
+              ? {
+                  ...a,
+                  ...asset,
+                  favorite: asset.favorite ?? a.favorite,
+                }
+              : a,
+          )
+        : [...threeIndex, asset];
+    set({ project: touch({ ...project, threeIndex: next }) });
+  },
+
+  patchThreeAsset: (assetId, patch) => {
+    const { project } = get();
+    const threeIndex = (project.threeIndex ?? []).map((a) =>
+      a.id === assetId ? { ...a, ...patch } : a,
+    );
+    set({ project: touch({ ...project, threeIndex }) });
+  },
+
+  removeThreeAsset: (assetId) => {
+    const state = get();
+    const { project, mainTrackMagnetEnabled } = state;
+    if (!(project.threeIndex ?? []).some((a) => a.id === assetId)) return false;
+
+    const clipIds: string[] = [];
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        if (clip.threeAssetId === assetId) clipIds.push(clip.id);
+      }
+    }
+
+    let tracks = project.tracks;
+    if (clipIds.length > 0) {
+      tracks =
+        rippleDeleteMany({
+          tracks,
+          clipIds,
+          mainTrackMagnetEnabled,
+        }) ?? tracks;
+    }
+
+    const threeIndex = (project.threeIndex ?? []).filter(
+      (a) => a.id !== assetId,
+    );
+    const remainingIds = new Set(
+      tracks.flatMap((t) => t.clips.map((c) => c.id)),
+    );
+    const selectedClipIds = state.selectedClipIds.filter((id) =>
+      remainingIds.has(id),
+    );
+    const selectedClipId =
+      state.selectedClipId && remainingIds.has(state.selectedClipId)
+        ? state.selectedClipId
+        : (selectedClipIds[selectedClipIds.length - 1] ?? null);
+    const playheadMs = clampPlayheadMs(project.playheadMs, tracks);
+
+    set({
+      project: touch({ ...project, threeIndex, tracks, playheadMs }),
       selectedMediaId:
         state.selectedMediaId === assetId ? null : state.selectedMediaId,
       selectedClipId,

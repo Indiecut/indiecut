@@ -57,6 +57,10 @@ function emptyCanvasTrack(trackId?: string): Track {
   return emptyTrack("canvas", trackId);
 }
 
+function emptyThreeTrack(trackId?: string): Track {
+  return emptyTrack("three", trackId);
+}
+
 export type CreatableTrackType =
   | "overlay"
   | "audio"
@@ -65,6 +69,7 @@ export type CreatableTrackType =
   | "caption"
   | "sticker"
   | "canvas"
+  | "three"
   | "effect"
   | "filter";
 
@@ -79,6 +84,7 @@ export function createEmptyTrack(
   if (type === "caption") return emptyCaptionTrack(trackId);
   if (type === "sticker") return emptyStickerTrack(trackId);
   if (type === "canvas") return emptyCanvasTrack(trackId);
+  if (type === "three") return emptyThreeTrack(trackId);
   if (type === "effect") return emptyEffectTrack(trackId);
   if (type === "filter") return emptyFilterTrack(trackId);
   return emptyVideoTrack(trackId);
@@ -108,6 +114,7 @@ export function createEmptyProject(
     ],
     mediaIndex: [],
     canvasIndex: [],
+    threeIndex: [],
     updatedAt: nowIso(),
   };
 
@@ -120,6 +127,7 @@ export function createEmptyProject(
     tracks: partial.tracks ?? base.tracks,
     mediaIndex: partial.mediaIndex ?? base.mediaIndex,
     canvasIndex: partial.canvasIndex ?? base.canvasIndex,
+    threeIndex: partial.threeIndex ?? base.threeIndex,
   };
 }
 

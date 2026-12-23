@@ -1,4 +1,5 @@
 import type { CanvasClipParams } from "../project/types";
+import { lintCanvasBlocks } from "./canvasBlocks";
 import { clipFade, createCanvasUtils } from "./canvasUtils";
 
 export type CanvasRenderFn = (
@@ -32,6 +33,8 @@ export function lintCanvasCode(code: string): string | null {
   for (const { re, reason } of FORBIDDEN_PATTERNS) {
     if (re.test(body)) return reason;
   }
+  const blocks = lintCanvasBlocks(body);
+  if (blocks) return blocks;
   return null;
 }
 

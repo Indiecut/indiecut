@@ -128,6 +128,8 @@ const MEDIA_EXTENSIONS = [
   "webp",
   "gif",
   "bmp",
+  "glb",
+  "gltf",
 ];
 
 const APP_ICON = path.join(__dirname, "icon.png");
@@ -475,6 +477,13 @@ handle("fs:readFile", async (_event, filePath) => {
   const buf = await fs.readFile(target);
   // Return a plain Uint8Array so the renderer can build Blobs reliably.
   return new Uint8Array(buf);
+});
+
+handle("fs:getAppSupportPath", async () => app.getPath("userData"));
+
+handle("fs:mkdirp", async (_event, dirPath) => {
+  const dir = assertString(dirPath, "directory path");
+  await fs.mkdir(dir, { recursive: true });
 });
 
 handle("fs:unlink", async (_event, filePath) => {
